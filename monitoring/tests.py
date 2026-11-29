@@ -64,6 +64,82 @@ class InspectionFlowTests(TestCase):
         )
         self.machine.refresh_from_db()
         self.assertEqual(self.machine.status, Equipment.STATUS_OPERATIONAL)
+        failed_alert = Alert.objects.get(inspection=failed)
+        self.assertIsNotNone(failed_alert.resolved_at)
+        self.assertEqual(failed_alert.resolved_inspection.overall_result, Inspection.RESULT_PASS)
+        self.assertIsNone(failed_alert.acknowledged_at)
+        self.assertFalse(Alert.objects.unresolved().filter(equipment=self.machine).exists())
+
+    def test_acknowledge_marks_seen_and_leaves_status_and_alert_open(self):
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photo=None,
+        )
+        self.machine.refresh_from_db()
+        alert = Alert.objects.get(equipment=self.machine)
+        self.client.login(username="supervisor", password="demo1234")
+        self.client.post(f"/alerts/{alert.pk}/acknowledge/")
+        alert.refresh_from_db()
+        self.machine.refresh_from_db()
+        self.assertIsNotNone(alert.acknowledged_at)
+        self.assertIsNone(alert.resolved_at)
+        self.assertEqual(self.machine.status, Equipment.STATUS_CRITICAL)
+        self.client.login(username="inspector", password="demo1234")
+        payload = self.client.get("/api/live-status/").json()
+        self.assertEqual(payload["open_alerts"], 1)
+        self.assertEqual(payload["counts"]["critical"], 1)
+
+    def test_offline_hold_survives_rounds_until_a_supervisor_clears_it(self):
+        self.machine.status = Equipment.STATUS_OFFLINE
+        self.machine.save(update_fields=["status"])
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photo=None,
+        )
+        self.machine.refresh_from_db()
+        self.assertEqual(self.machine.status, Equipment.STATUS_OFFLINE)
+        self.assertTrue(Alert.objects.unresolved().filter(equipment=self.machine).exists())
+
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "pass", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photo=None,
+        )
+        self.machine.refresh_from_db()
+        self.assertEqual(self.machine.status, Equipment.STATUS_OFFLINE)
+        self.assertFalse(Alert.objects.unresolved().filter(equipment=self.machine).exists())
+
+        self.client.login(username="inspector", password="demo1234")
+        blocked = self.client.post(f"/equipment/{self.machine.pk}/presence/", {"action": "release"})
+        self.assertRedirects(blocked, f"/equipment/{self.machine.pk}/")
+        self.machine.refresh_from_db()
+        self.assertEqual(self.machine.status, Equipment.STATUS_OFFLINE)
+
+        self.client.login(username="supervisor", password="demo1234")
+        released = self.client.post(f"/equipment/{self.machine.pk}/presence/", {"action": "release"})
+        self.assertRedirects(released, f"/equipment/{self.machine.pk}/")
+        self.machine.refresh_from_db()
+        self.assertEqual(self.machine.status, Equipment.STATUS_OPERATIONAL)
 
     def test_live_status_and_acknowledge_permissions(self):
         self.client.login(username="inspector", password="demo1234")

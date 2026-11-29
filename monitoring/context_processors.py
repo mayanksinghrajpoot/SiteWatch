@@ -8,5 +8,5 @@ def monitoring(request):
         return {"role": "", "open_alert_count": 0}
     return {
         "role": get_role(user),
-        "open_alert_count": Alert.objects.filter(acknowledged_at__isnull=True).count(),
+        "open_alert_count": Alert.objects.unresolved().count(),
     }

@@ -1,6 +1,13 @@
 from django.db import transaction
 
-from .models import Alert, ChecklistTemplate, Equipment, Inspection, InspectionPhoto, InspectionResult
+from .models import (
+    Alert,
+    ChecklistTemplate,
+    Equipment,
+    Inspection,
+    InspectionPhoto,
+    InspectionResult,
+)
 
 
 def default_template():
@@ -26,19 +33,24 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
 
     if critical_fails:
         overall = Inspection.RESULT_FAIL
-        new_status = Equipment.STATUS_CRITICAL
+        inspected_status = Equipment.STATUS_CRITICAL
         severity = Alert.SEVERITY_CRITICAL
         failed_items = critical_fails
     elif other_fails:
         overall = Inspection.RESULT_FAIL
-        new_status = Equipment.STATUS_WARNING
+        inspected_status = Equipment.STATUS_WARNING
         severity = Alert.SEVERITY_WARNING
         failed_items = other_fails
     else:
         overall = Inspection.RESULT_PASS
-        new_status = Equipment.STATUS_OPERATIONAL
+        inspected_status = Equipment.STATUS_OPERATIONAL
         severity = None
         failed_items = []
+
+    # Offline is a manual hold. A round records the result and any alert,
+    # but it does not take the machine out of that hold or downgrade it.
+    held_offline = equipment.status == Equipment.STATUS_OFFLINE
+    new_status = Equipment.STATUS_OFFLINE if held_offline else inspected_status
 
     inspection = Inspection.objects.create(
         equipment=equipment,
@@ -73,4 +85,27 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
             severity=severity,
             message=f"{equipment.name}: {names}",
         )
+    if overall == Inspection.RESULT_PASS:
+        resolve_open_alerts(equipment, inspection)
     return inspection
+
+
+def resolve_open_alerts(equipment, inspection):
+    Alert.objects.unresolved().filter(equipment=equipment).update(
+        resolved_at=inspection.submitted_at,
+        resolved_by_id=inspection.inspector_id,
+        resolved_inspection_id=inspection.pk,
+    )
+
+
+def status_from_latest_inspection(equipment):
+    latest = equipment.inspections.order_by("-submitted_at", "-id").first()
+    if latest is None or latest.overall_result == Inspection.RESULT_PASS:
+        return Equipment.STATUS_OPERATIONAL
+    critical_fail = latest.results.filter(
+        result=InspectionResult.RESULT_FAIL,
+        item__is_critical=True,
+    ).exists()
+    if critical_fail:
+        return Equipment.STATUS_CRITICAL
+    return Equipment.STATUS_WARNING

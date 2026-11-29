@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 from .forms import ChecklistItemForm, EquipmentForm, SiteForm
 from .models import Alert, Equipment, Inspection, InspectionResult, Profile, Site
 from .roles import get_role, require_roles
-from .services import default_template, record_inspection
+from .services import default_template, record_inspection, status_from_latest_inspection
 
 RESULT_VALUES = {
     InspectionResult.RESULT_PASS,
@@ -37,12 +37,12 @@ def live_payload():
     for row in Equipment.objects.values("status").annotate(total=Count("id")):
         counts[row["status"]] = row["total"]
 
-    alerts = Alert.objects.filter(acknowledged_at__isnull=True).select_related("equipment", "inspection")[:5]
+    alerts = Alert.objects.unresolved().select_related("equipment", "inspection")[:5]
     inspections = Inspection.objects.select_related("equipment", "equipment__site", "inspector")[:5]
 
     return {
         "counts": counts,
-        "open_alerts": Alert.objects.filter(acknowledged_at__isnull=True).count(),
+        "open_alerts": Alert.objects.unresolved().count(),
         "alerts": [
             {
                 "id": alert.id,
@@ -52,6 +52,7 @@ def live_payload():
                 "equipment": alert.equipment.name,
                 "code": alert.equipment.code,
                 "when": stamp(alert.created_at),
+                "seen": alert.acknowledged_at is not None,
                 "href": (
                     f"/inspections/{alert.inspection_id}/"
                     if alert.inspection_id
@@ -114,7 +115,11 @@ def equipment_detail(request, pk):
     return render(
         request,
         "monitoring/equipment_detail.html",
-        {"equipment": equipment, "inspections": inspections},
+        {
+            "equipment": equipment,
+            "inspections": inspections,
+            "can_hold": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
+        },
     )
 
 
@@ -205,6 +210,25 @@ def alert_list(request):
         "monitoring/alerts.html",
         {"alerts": alerts, "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}},
     )
+
+
+@login_required
+@require_POST
+def set_equipment_presence(request, pk):
+    equipment = get_object_or_404(Equipment, pk=pk)
+    if get_role(request.user) not in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}:
+        messages.error(request, "Only a supervisor or admin can change an offline hold.")
+        return redirect("equipment_detail", pk=equipment.pk)
+    action = request.POST.get("action")
+    if action == "hold":
+        equipment.status = Equipment.STATUS_OFFLINE
+        equipment.save(update_fields=["status"])
+        messages.success(request, f"{equipment.code} is offline. Rounds will leave that hold in place.")
+    elif action == "release" and equipment.status == Equipment.STATUS_OFFLINE:
+        equipment.status = status_from_latest_inspection(equipment)
+        equipment.save(update_fields=["status"])
+        messages.success(request, f"Offline hold cleared. {equipment.code} is {equipment.get_status_display().lower()}.")
+    return redirect("equipment_detail", pk=equipment.pk)
 
 
 @login_required

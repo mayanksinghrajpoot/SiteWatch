@@ -16,6 +16,18 @@
     {% endif %}
   </p>
   <a class="btn" href="{% url 'inspect_new' %}?equipment={{ equipment.pk }}">Inspect this machine</a>
+  {% if can_hold %}
+    <form method="post" action="{% url 'equipment_presence' equipment.pk %}">
+      {% csrf_token %}
+      {% if equipment.status == "offline" %}
+        <input type="hidden" name="action" value="release">
+        <button class="btn btn-quiet" type="submit">Clear offline hold</button>
+      {% else %}
+        <input type="hidden" name="action" value="hold">
+        <button class="btn btn-quiet" type="submit">Mark offline</button>
+      {% endif %}
+    </form>
+  {% endif %}
 </header>
 
 <section class="panel">

@@ -62,5 +62,5 @@ class InspectionAdmin(admin.ModelAdmin):
 
 @admin.register(Alert)
 class AlertAdmin(admin.ModelAdmin):
-    list_display = ("message", "severity", "equipment", "created_at", "acknowledged_at")
+    list_display = ("message", "severity", "equipment", "created_at", "acknowledged_at", "resolved_at")
     list_filter = ("severity",)

@@ -8,7 +8,7 @@
 </header>
 <div class="stack">
   {% for alert in alerts %}
-    <article class="row-card {% if alert.acknowledged_at %}is-muted{% endif %}">
+    <article class="row-card {% if alert.resolved_at %}is-muted{% endif %}">
       <span class="pill pill-{{ alert.severity }}">{{ alert.get_severity_display }}</span>
       <strong>{{ alert.message }}</strong>
       <span class="meta">{{ alert.equipment.code }} · {{ alert.equipment.name }} · {{ alert.created_at|date:"M j, H:i" }}</span>
@@ -17,8 +17,10 @@
       {% else %}
         <a class="inline-link" href="{% url 'equipment_detail' alert.equipment_id %}">View machine</a>
       {% endif %}
-      {% if alert.acknowledged_at %}
-        <span class="meta">Acknowledged by {{ alert.acknowledged_by.username }} · {{ alert.acknowledged_at|date:"M j, H:i" }}</span>
+      {% if alert.resolved_at %}
+        <span class="meta">Resolved {{ alert.resolved_at|date:"M j, H:i" }} by a passing round</span>
+      {% elif alert.acknowledged_at %}
+        <span class="meta">Seen by {{ alert.acknowledged_by.username }} · {{ alert.acknowledged_at|date:"M j, H:i" }}</span>
       {% elif can_ack %}
         <form method="post" action="{% url 'acknowledge_alert' alert.pk %}">
           {% csrf_token %}

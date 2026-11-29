@@ -138,6 +138,11 @@ class InspectionPhoto(models.Model):
         return f"Photo for inspection {self.inspection_id}"
 
 
+class AlertQuerySet(models.QuerySet):
+    def unresolved(self):
+        return self.filter(resolved_at__isnull=True)
+
+
 class Alert(models.Model):
     SEVERITY_WARNING = "warning"
     SEVERITY_CRITICAL = "critical"
@@ -161,6 +166,23 @@ class Alert(models.Model):
         blank=True,
         on_delete=models.SET_NULL,
     )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="resolved_alerts",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    resolved_inspection = models.ForeignKey(
+        Inspection,
+        related_name="resolutions",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+
+    objects = AlertQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at"]
@@ -170,4 +192,4 @@ class Alert(models.Model):
 
     @property
     def is_open(self):
-        return self.acknowledged_at is None
+        return self.resolved_at is None
