@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, time, timedelta
 
 from django.db import transaction
@@ -15,6 +16,9 @@ from .models import (
     InspectionPhoto,
     InspectionResult,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def active_equipment():
@@ -224,6 +228,12 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
         resolve_open_alerts(equipment, inspection)
     if alert is not None and alert.severity == Alert.SEVERITY_CRITICAL:
         notify_critical_alert(alert)
+    logger.info(
+        "event=inspection_recorded equipment=%s result=%s status=%s",
+        equipment.code,
+        overall,
+        new_status,
+    )
     return inspection
 
 

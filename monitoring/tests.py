@@ -420,6 +420,21 @@ class InspectionFlowTests(TestCase):
         self.assertContains(page, "2.0 hours")
         self.assertNotContains(page, "Hidden pump")
 
+    def test_a_saved_round_writes_a_structured_log_line(self):
+        with self.assertLogs("monitoring.services", level="INFO") as captured:
+            record_inspection(
+                equipment=self.machine,
+                inspector=self.inspector,
+                template=self.template,
+                item_payload=[
+                    {"item": self.critical, "result": "pass", "note": ""},
+                    {"item": self.minor, "result": "pass", "note": ""},
+                ],
+                notes="",
+                photos=None,
+            )
+        self.assertTrue(any("event=inspection_recorded" in line and "equipment=B-12" in line for line in captured.output))
+
     def test_people_only_see_sites_they_are_assigned(self):
         other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")
         pump = Equipment.objects.create(
