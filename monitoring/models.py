@@ -51,6 +51,14 @@ class Equipment(models.Model):
         (STATUS_CRITICAL, "Critical"),
         (STATUS_OFFLINE, "Offline"),
     ]
+    FREQUENCY_DAILY = "daily"
+    FREQUENCY_WEEKLY = "weekly"
+    FREQUENCY_MONTHLY = "monthly"
+    FREQUENCY_CHOICES = [
+        (FREQUENCY_DAILY, "Daily"),
+        (FREQUENCY_WEEKLY, "Weekly"),
+        (FREQUENCY_MONTHLY, "Monthly"),
+    ]
 
     site = models.ForeignKey(Site, related_name="equipment", on_delete=models.CASCADE)
     template = models.ForeignKey(
@@ -61,6 +69,7 @@ class Equipment(models.Model):
     name = models.CharField(max_length=120)
     code = models.CharField(max_length=40, unique=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_OPERATIONAL)
+    frequency = models.CharField(max_length=16, choices=FREQUENCY_CHOICES, default=FREQUENCY_WEEKLY)
     last_inspected_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
 

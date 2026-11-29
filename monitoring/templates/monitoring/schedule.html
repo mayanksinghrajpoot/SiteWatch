@@ -1,0 +1,40 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Schedule · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Schedule</h1>
+  <p>A machine is overdue when its last round is outside the daily, weekly, or monthly window. Status does not excuse that.</p>
+</header>
+
+<div class="split">
+<section class="panel">
+  <header class="panel-head"><h2>Due today</h2><span>{{ due|length }}</span></header>
+  <div class="stack">
+    {% for machine in due %}
+      <a class="row-card" href="{{ machine.href }}">
+        <strong>{{ machine.name }}</strong>
+        <span class="meta">{{ machine.code }} · {{ machine.site }} · {{ machine.frequency }}</span>
+      </a>
+    {% empty %}
+      <p class="empty">Nothing is due today.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <header class="panel-head"><h2>Overdue</h2><span>{{ overdue|length }}</span></header>
+  <div class="stack">
+    {% for machine in overdue %}
+      <a class="row-card" href="{{ machine.href }}">
+        <strong>{{ machine.name }}</strong>
+        <span class="meta">{{ machine.code }} · {{ machine.site }} · {{ machine.frequency }}</span>
+      </a>
+    {% empty %}
+      <p class="empty">Nothing is overdue.</p>
+    {% endfor %}
+  </div>
+</section>
+</div>
+{% endblock %}

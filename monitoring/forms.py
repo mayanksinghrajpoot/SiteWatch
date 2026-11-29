@@ -23,7 +23,7 @@ class SiteForm(StyledModelForm):
 class EquipmentForm(StyledModelForm):
     class Meta:
         model = Equipment
-        fields = ["site", "name", "code", "status", "template"]
+        fields = ["site", "name", "code", "status", "frequency", "template"]
 
 
 class ChecklistTemplateForm(StyledModelForm):

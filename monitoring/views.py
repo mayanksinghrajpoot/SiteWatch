@@ -38,6 +38,8 @@ from .services import (
     close_corrective_action,
     move_checklist_item,
     record_inspection,
+    schedule_rows,
+    schedule_state,
     status_from_latest_inspection,
     toggle_archive,
 )
@@ -130,9 +132,14 @@ def live_payload(user):
     inspections = Inspection.objects.filter(equipment__site_id__in=site_ids).select_related(
         "equipment", "equipment__site", "inspector"
     )[:5]
+    due, overdue = schedule_rows(site_ids)
 
     return {
         "counts": counts,
+        "due_today": due[:5],
+        "due_today_count": len(due),
+        "overdue": overdue[:5],
+        "overdue_count": len(overdue),
         "open_alerts": Alert.objects.unresolved().filter(equipment__site_id__in=site_ids).count(),
         "alerts": [alert_payload(alert) for alert in alerts],
         "inspections": [
@@ -219,8 +226,19 @@ def equipment_detail(request, pk):
             "inspections": inspections,
             "can_hold": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
             "can_inspect": equipment.archived_at is None and equipment.site.archived_at is None,
+            "schedule_label": {
+                "due": "Due today",
+                "overdue": "Overdue",
+                "scheduled": "On schedule",
+            }[schedule_state(equipment)],
         },
     )
+
+
+@login_required
+def schedule(request):
+    due, overdue = schedule_rows(assigned_site_ids(request.user))
+    return render(request, "monitoring/schedule.html", {"due": due, "overdue": overdue})
 
 
 @login_required

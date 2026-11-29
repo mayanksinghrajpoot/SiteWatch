@@ -31,6 +31,17 @@
   </article>
 </section>
 
+<section class="stats" aria-label="Inspection schedule">
+  <a class="stat" href="{% url 'schedule' %}">
+    <span>Due today</span>
+    <strong data-due-count>{{ live.due_today_count }}</strong>
+  </a>
+  <a class="stat stat-warning" href="{% url 'schedule' %}">
+    <span>Overdue</span>
+    <strong data-overdue-count>{{ live.overdue_count }}</strong>
+  </a>
+</section>
+
 <div class="split">
 <section class="panel">
   <header class="panel-head">

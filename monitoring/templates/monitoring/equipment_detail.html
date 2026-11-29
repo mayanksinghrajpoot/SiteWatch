@@ -7,7 +7,11 @@
   <p class="eyebrow"><a href="{% url 'site_detail' equipment.site.pk %}">{{ equipment.site.name }}</a></p>
   <h1>{{ equipment.name }}</h1>
   <p class="code">{{ equipment.code }}</p>
-  <p><span class="pill pill-{{ equipment.status }}">{{ equipment.get_status_display }}</span></p>
+  <p>
+    <span class="pill pill-{{ equipment.status }}">{{ equipment.get_status_display }}</span>
+    <span class="pill">{{ equipment.get_frequency_display }}</span>
+    <span class="meta">{{ schedule_label }}</span>
+  </p>
   <p class="meta">
     {% if equipment.last_inspected_at %}
       Last inspected {{ equipment.last_inspected_at|date:"M j, H:i" }}

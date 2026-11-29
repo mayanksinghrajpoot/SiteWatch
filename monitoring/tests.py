@@ -1,8 +1,11 @@
 import io
 
+from datetime import timedelta
+
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
 from PIL import Image
 
 from monitoring.models import (
@@ -282,6 +285,33 @@ class InspectionFlowTests(TestCase):
         self.assertEqual(payload["alerts"][0]["ack_url"], f"/alerts/{alert.pk}/acknowledge/")
         self.client.login(username="inspector", password="demo1234")
         self.assertFalse(self.client.get("/api/live-status/?view=alerts").json()["can_ack"])
+
+    def test_schedule_marks_due_and_overdue_without_looking_at_status(self):
+        self.client.login(username="inspector", password="demo1234")
+        never = self.client.get("/api/live-status/").json()
+        self.assertEqual(never["overdue_count"], 1)
+        self.assertEqual(never["overdue"][0]["code"], "B-12")
+        self.assertEqual(never["due_today_count"], 0)
+        self.assertContains(self.client.get("/schedule/"), "Boiler B-12")
+        self.assertContains(self.client.get(f"/equipment/{self.machine.pk}/"), "Overdue")
+
+        self.machine.status = Equipment.STATUS_OPERATIONAL
+        self.machine.last_inspected_at = timezone.now() - timedelta(days=7)
+        self.machine.save(update_fields=["status", "last_inspected_at"])
+        due = self.client.get("/api/live-status/").json()
+        self.assertEqual(due["due_today_count"], 1)
+        self.assertEqual(due["overdue_count"], 0)
+
+        self.machine.last_inspected_at = timezone.now() - timedelta(days=8)
+        self.machine.save(update_fields=["last_inspected_at"])
+        late = self.client.get("/api/live-status/").json()
+        self.assertEqual(late["overdue_count"], 1)
+        self.assertEqual(late["counts"]["operational"], 1)
+
+        self.machine.archived_at = timezone.now()
+        self.machine.save(update_fields=["archived_at"])
+        hidden = self.client.get("/api/live-status/").json()
+        self.assertEqual(hidden["overdue_count"], 0)
 
     def test_people_only_see_sites_they_are_assigned(self):
         other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")

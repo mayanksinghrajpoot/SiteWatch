@@ -127,6 +127,10 @@
       document.querySelectorAll("[data-open-alerts]").forEach(function (node) {
         node.textContent = data.open_alerts;
       });
+      const dueCount = document.querySelector("[data-due-count]");
+      const overdueCount = document.querySelector("[data-overdue-count]");
+      if (dueCount && data.due_today_count != null) dueCount.textContent = data.due_today_count;
+      if (overdueCount && data.overdue_count != null) overdueCount.textContent = data.overdue_count;
       const badge = document.querySelector("[data-nav-alerts]");
       if (badge) {
         badge.textContent = data.open_alerts ? String(data.open_alerts) : "";

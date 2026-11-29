@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -35,6 +37,47 @@ def move_checklist_item(item, direction):
         if sibling.order != position:
             sibling.order = position
             sibling.save(update_fields=["order"])
+
+
+FREQUENCY_DAYS = {
+    Equipment.FREQUENCY_DAILY: 1,
+    Equipment.FREQUENCY_WEEKLY: 7,
+    Equipment.FREQUENCY_MONTHLY: 30,
+}
+
+
+def schedule_state(equipment, today=None):
+    """due, overdue, or scheduled. A missing round is overdue even if status is operational."""
+    today = today or timezone.localdate()
+    interval = FREQUENCY_DAYS.get(equipment.frequency, 7)
+    if equipment.last_inspected_at is None:
+        return "overdue"
+    last = timezone.localtime(equipment.last_inspected_at).date()
+    due_on = last + timedelta(days=interval)
+    if due_on < today:
+        return "overdue"
+    if due_on == today:
+        return "due"
+    return "scheduled"
+
+
+def schedule_rows(site_ids, today=None):
+    due = []
+    overdue = []
+    for machine in active_equipment().filter(site_id__in=site_ids).select_related("site"):
+        state = schedule_state(machine, today)
+        if state == "scheduled":
+            continue
+        row = {
+            "id": machine.id,
+            "name": machine.name,
+            "code": machine.code,
+            "site": machine.site.name,
+            "frequency": machine.get_frequency_display(),
+            "href": f"/equipment/{machine.pk}/",
+        }
+        (due if state == "due" else overdue).append(row)
+    return due, overdue
 
 
 def default_template():
