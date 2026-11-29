@@ -42,7 +42,7 @@ class SiteAdmin(admin.ModelAdmin):
 
 @admin.register(Equipment)
 class EquipmentAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "site", "status", "last_inspected_at")
+    list_display = ("code", "name", "site", "template", "status", "last_inspected_at")
     list_filter = ("status", "site")
     search_fields = ("name", "code")
 

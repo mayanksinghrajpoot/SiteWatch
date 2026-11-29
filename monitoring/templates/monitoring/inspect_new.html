@@ -19,7 +19,7 @@
   {% csrf_token %}
   <label>
     Machine
-    <select class="field" name="equipment" required>
+    <select class="field" name="equipment" required onchange="if (this.value) window.location.search = '?equipment=' + this.value">
       <option value="">Choose a machine</option>
       {% regroup equipment_list by site as site_groups %}
       {% for group in site_groups %}
@@ -34,6 +34,13 @@
     </select>
   </label>
 
+  {% if template %}
+    <p class="meta">Checklist: {{ template.name }}</p>
+  {% endif %}
+
+  {% if not selected %}
+    <p class="empty">Choose a machine to load its checklist.</p>
+  {% else %}
   {% for item in items %}
     <article class="check">
       <header>
@@ -57,8 +64,9 @@
       <input class="field" name="note_{{ item.id }}" maxlength="255" placeholder="Note" value="{{ item.posted_note }}">
     </article>
   {% empty %}
-    <p class="empty">No checklist items yet.</p>
+    <p class="empty">This checklist has no items yet.</p>
   {% endfor %}
+  {% endif %}
 
   <label>
     Round notes

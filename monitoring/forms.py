@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import ChecklistItem, Equipment, Site
+from .models import ChecklistItem, ChecklistTemplate, Equipment, Site
 
 
 class StyledModelForm(forms.ModelForm):
@@ -22,11 +22,17 @@ class SiteForm(StyledModelForm):
 class EquipmentForm(StyledModelForm):
     class Meta:
         model = Equipment
-        fields = ["site", "name", "code", "status"]
+        fields = ["site", "name", "code", "status", "template"]
+
+
+class ChecklistTemplateForm(StyledModelForm):
+    class Meta:
+        model = ChecklistTemplate
+        fields = ["name", "description"]
 
 
 class ChecklistItemForm(StyledModelForm):
     class Meta:
         model = ChecklistItem
-        fields = ["text", "is_critical"]
+        fields = ["template", "text", "is_critical"]
         labels = {"is_critical": "Failing this item is critical"}

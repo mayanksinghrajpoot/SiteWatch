@@ -44,6 +44,11 @@ class Equipment(models.Model):
     ]
 
     site = models.ForeignKey(Site, related_name="equipment", on_delete=models.CASCADE)
+    template = models.ForeignKey(
+        "ChecklistTemplate",
+        related_name="equipment",
+        on_delete=models.PROTECT,
+    )
     name = models.CharField(max_length=120)
     code = models.CharField(max_length=40, unique=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_OPERATIONAL)

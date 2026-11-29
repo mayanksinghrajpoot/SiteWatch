@@ -9,8 +9,8 @@ from django.utils import timezone
 from django.utils.formats import date_format
 from django.views.decorators.http import require_POST
 
-from .forms import ChecklistItemForm, EquipmentForm, SiteForm
-from .models import Alert, Equipment, Inspection, InspectionResult, Profile, Site
+from .forms import ChecklistItemForm, ChecklistTemplateForm, EquipmentForm, SiteForm
+from .models import Alert, ChecklistTemplate, Equipment, Inspection, InspectionResult, Profile, Site
 from .roles import get_role, require_roles
 from .services import default_template, record_inspection, status_from_latest_inspection
 
@@ -125,20 +125,20 @@ def equipment_detail(request, pk):
 
 @login_required
 def inspect_new(request):
-    template = default_template()
-    items = list(template.items.all())
-    equipment_list = Equipment.objects.select_related("site")
+    equipment_list = Equipment.objects.select_related("site", "template")
     selected_id = request.POST.get("equipment") or request.GET.get("equipment") or ""
     selected = None
     if selected_id:
         selected = equipment_list.filter(pk=selected_id).first()
+    template = selected.template if selected else None
+    items = list(template.items.all()) if template else []
 
     errors = []
     posted = {}
     if request.method == "POST":
         if selected is None:
             errors.append("Choose a machine before submitting the check.")
-        if not items:
+        if selected is not None and not items:
             errors.append("This checklist has no items yet. An admin needs to add some.")
         payload = []
         for item in items:
@@ -250,8 +250,10 @@ def acknowledge_alert(request, pk):
 
 @require_roles(Profile.ROLE_ADMIN)
 def manage(request):
+    default_template()
     site_form = SiteForm(prefix="site")
     equipment_form = EquipmentForm(prefix="equipment")
+    template_form = ChecklistTemplateForm(prefix="template")
     item_form = ChecklistItemForm(prefix="item")
     action = request.POST.get("action")
 
@@ -268,29 +270,32 @@ def manage(request):
                 machine = equipment_form.save()
                 messages.success(request, f"Added {machine.code}.")
                 return redirect("manage")
+        elif action == "template":
+            template_form = ChecklistTemplateForm(request.POST, prefix="template")
+            if template_form.is_valid():
+                created = template_form.save()
+                messages.success(request, f"Added checklist {created.name}.")
+                return redirect("manage")
         elif action == "item":
             item_form = ChecklistItemForm(request.POST, prefix="item")
             if item_form.is_valid():
                 item = item_form.save(commit=False)
-                template = default_template()
-                item.template = template
-                last = template.items.order_by("-order").first()
+                last = item.template.items.order_by("-order").first()
                 item.order = (last.order + 1) if last else 1
                 item.save()
                 messages.success(request, "Checklist item added.")
                 return redirect("manage")
 
-    template = default_template()
     return render(
         request,
         "monitoring/manage.html",
         {
             "site_form": site_form,
             "equipment_form": equipment_form,
+            "template_form": template_form,
             "item_form": item_form,
-            "template": template,
-            "items": template.items.all(),
+            "templates": ChecklistTemplate.objects.prefetch_related("items"),
             "sites": Site.objects.all(),
-            "equipment": Equipment.objects.select_related("site"),
+            "equipment": Equipment.objects.select_related("site", "template"),
         },
     )

@@ -24,8 +24,10 @@ class InspectionFlowTests(TestCase):
         self.supervisor.profile.role = Profile.ROLE_SUPERVISOR
         self.supervisor.profile.save()
         site = Site.objects.create(name="North Plant", address="14 Foundry Road")
-        self.machine = Equipment.objects.create(site=site, name="Boiler B-12", code="B-12")
         self.template = ChecklistTemplate.objects.create(name="Standard equipment check")
+        self.machine = Equipment.objects.create(
+            site=site, name="Boiler B-12", code="B-12", template=self.template
+        )
         self.critical = ChecklistItem.objects.create(
             template=self.template, text="No visible leaks or drips", is_critical=True, order=1
         )
@@ -168,3 +170,28 @@ class InspectionFlowTests(TestCase):
         alert.refresh_from_db()
         self.assertIsNotNone(alert.acknowledged_at)
         self.assertEqual(alert.acknowledged_by, self.supervisor)
+
+    def test_inspect_loads_the_checklist_for_the_chosen_machine(self):
+        forklift_template = ChecklistTemplate.objects.create(name="Forklift check")
+        fork_item = ChecklistItem.objects.create(
+            template=forklift_template, text="Forks sit level", is_critical=True, order=1
+        )
+        forklift = Equipment.objects.create(
+            site=self.machine.site,
+            name="Forklift FL-9",
+            code="FL-9",
+            template=forklift_template,
+        )
+        self.client.login(username="inspector", password="demo1234")
+        boiler = self.client.get(f"/inspect/new/?equipment={self.machine.pk}")
+        self.assertContains(boiler, "No visible leaks or drips")
+        self.assertNotContains(boiler, "Forks sit level")
+        forklift_page = self.client.get(f"/inspect/new/?equipment={forklift.pk}")
+        self.assertContains(forklift_page, "Forks sit level")
+        self.assertNotContains(forklift_page, "No visible leaks or drips")
+        posted = self.client.post(
+            "/inspect/new/",
+            {"equipment": forklift.pk, f"result_{fork_item.pk}": "pass", "notes": ""},
+        )
+        self.assertRedirects(posted, f"/inspections/{forklift.inspections.get().pk}/")
+        self.assertEqual(forklift.inspections.get().template, forklift_template)

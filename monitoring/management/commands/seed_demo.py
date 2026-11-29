@@ -34,6 +34,12 @@ CHECKS = [
     ("No unusual noise or vibration", False),
 ]
 
+FORKLIFT_CHECKS = [
+    ("Forks sit level and undamaged", True),
+    ("Horn and brakes work", True),
+    ("Charge or fuel is enough for the shift", False),
+]
+
 
 class Command(BaseCommand):
     help = "Create demo users, sites, machines, a checklist, and one open alert."
@@ -56,30 +62,42 @@ class Command(BaseCommand):
             site.save(update_fields=["address"])
             sites[name] = site
 
+        template, _created = ChecklistTemplate.objects.get_or_create(
+            name="Standard equipment check",
+            defaults={"description": "Used for plant machines on a round."},
+        )
+        forklift_template, _created = ChecklistTemplate.objects.get_or_create(
+            name="Forklift check",
+            defaults={"description": "Used for forklifts."},
+        )
+        for checklist, lines in ((template, CHECKS), (forklift_template, FORKLIFT_CHECKS)):
+            for order, (text, is_critical) in enumerate(lines, start=1):
+                item, _created = ChecklistItem.objects.get_or_create(
+                    template=checklist,
+                    text=text,
+                    defaults={"is_critical": is_critical, "order": order},
+                )
+                item.is_critical = is_critical
+                item.order = order
+                item.save(update_fields=["is_critical", "order"])
+
         for site_name, name, code, status in EQUIPMENT:
+            checklist = forklift_template if code == "FL-9" else template
             machine, created = Equipment.objects.get_or_create(
                 code=code,
-                defaults={"site": sites[site_name], "name": name, "status": status},
+                defaults={
+                    "site": sites[site_name],
+                    "name": name,
+                    "status": status,
+                    "template": checklist,
+                },
             )
             machine.site = sites[site_name]
             machine.name = name
+            machine.template = checklist
             if created:
                 machine.status = status
-            machine.save(update_fields=["site", "name", "status"])
-
-        template, _created = ChecklistTemplate.objects.get_or_create(
-            name="Standard equipment check",
-            defaults={"description": "Used for every machine on a round."},
-        )
-        for order, (text, is_critical) in enumerate(CHECKS, start=1):
-            item, _created = ChecklistItem.objects.get_or_create(
-                template=template,
-                text=text,
-                defaults={"is_critical": is_critical, "order": order},
-            )
-            item.is_critical = is_critical
-            item.order = order
-            item.save(update_fields=["is_critical", "order"])
+            machine.save(update_fields=["site", "name", "status", "template"])
 
         pump = Equipment.objects.get(code="P-3")
         Alert.objects.get_or_create(
