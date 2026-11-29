@@ -47,7 +47,7 @@ def default_template():
 
 
 @transaction.atomic
-def record_inspection(*, equipment, inspector, template, item_payload, notes, photo):
+def record_inspection(*, equipment, inspector, template, item_payload, notes, photos=None):
     critical_fails = []
     other_fails = []
     for entry in item_payload:
@@ -96,7 +96,7 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
             for entry in item_payload
         ]
     )
-    if photo:
+    for photo in photos or []:
         InspectionPhoto.objects.create(inspection=inspection, image=photo)
 
     equipment.status = new_status

@@ -168,13 +168,19 @@ def inspect_new(request):
                 errors.append(f"Mark “{item.text}” as Pass, Fail, or N/A.")
             else:
                 payload.append({"item": item, "result": result, "note": note})
-        photo = None
-        uploaded = request.FILES.get("photo")
-        if uploaded:
+        critical_failed = any(
+            request.POST.get(f"result_{item.id}") == InspectionResult.RESULT_FAIL and item.is_critical
+            for item in items
+        )
+        photos = []
+        uploads = request.FILES.getlist("photo")
+        if critical_failed and not uploads:
+            errors.append("A critical fail needs at least one photo.")
+        for uploaded in uploads:
             try:
-                photo = ImageField().clean(uploaded)
+                photos.append(ImageField().clean(uploaded))
             except ValidationError:
-                errors.append("Attach a real image file, or leave the photo empty.")
+                errors.append("Attach image files only, or leave the photo empty.")
         if not errors and selected is not None:
             inspection = record_inspection(
                 equipment=selected,
@@ -182,7 +188,7 @@ def inspect_new(request):
                 template=template,
                 item_payload=payload,
                 notes=request.POST.get("notes", "").strip(),
-                photo=photo,
+                photos=photos,
             )
             messages.success(request, "Inspection saved. The dashboard will pick it up on the next refresh.")
             return redirect("inspection_detail", pk=inspection.pk)

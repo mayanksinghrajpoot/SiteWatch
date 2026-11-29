@@ -45,7 +45,7 @@ class InspectionFlowTests(TestCase):
                 {"item": self.minor, "result": "pass", "note": ""},
             ],
             notes="Round 1",
-            photo=tiny_png(),
+            photos=[tiny_png()],
         )
         self.machine.refresh_from_db()
         self.assertEqual(failed.overall_result, Inspection.RESULT_FAIL)
@@ -62,7 +62,7 @@ class InspectionFlowTests(TestCase):
                 {"item": self.minor, "result": "pass", "note": ""},
             ],
             notes="",
-            photo=None,
+            photos=None,
         )
         self.machine.refresh_from_db()
         self.assertEqual(self.machine.status, Equipment.STATUS_OPERATIONAL)
@@ -82,7 +82,7 @@ class InspectionFlowTests(TestCase):
                 {"item": self.minor, "result": "pass", "note": ""},
             ],
             notes="",
-            photo=None,
+            photos=None,
         )
         self.machine.refresh_from_db()
         alert = Alert.objects.get(equipment=self.machine)
@@ -110,7 +110,7 @@ class InspectionFlowTests(TestCase):
                 {"item": self.minor, "result": "pass", "note": ""},
             ],
             notes="",
-            photo=None,
+            photos=None,
         )
         self.machine.refresh_from_db()
         self.assertEqual(self.machine.status, Equipment.STATUS_OFFLINE)
@@ -125,7 +125,7 @@ class InspectionFlowTests(TestCase):
                 {"item": self.minor, "result": "pass", "note": ""},
             ],
             notes="",
-            photo=None,
+            photos=None,
         )
         self.machine.refresh_from_db()
         self.assertEqual(self.machine.status, Equipment.STATUS_OFFLINE)
@@ -161,7 +161,7 @@ class InspectionFlowTests(TestCase):
                 {"item": self.minor, "result": "na", "note": ""},
             ],
             notes="",
-            photo=None,
+            photos=None,
         )
         alert = Alert.objects.get(equipment=self.machine)
         self.client.login(username="supervisor", password="demo1234")
@@ -195,6 +195,32 @@ class InspectionFlowTests(TestCase):
         )
         self.assertRedirects(posted, f"/inspections/{forklift.inspections.get().pk}/")
         self.assertEqual(forklift.inspections.get().template, forklift_template)
+
+    def test_critical_fail_requires_a_photo_and_keeps_every_upload(self):
+        self.client.login(username="inspector", password="demo1234")
+        missing = self.client.post(
+            "/inspect/new/",
+            {
+                "equipment": self.machine.pk,
+                f"result_{self.critical.pk}": "fail",
+                f"result_{self.minor.pk}": "pass",
+            },
+        )
+        self.assertEqual(missing.status_code, 200)
+        self.assertContains(missing, "A critical fail needs at least one photo.")
+        self.assertEqual(Inspection.objects.count(), 0)
+        saved = self.client.post(
+            "/inspect/new/",
+            {
+                "equipment": self.machine.pk,
+                f"result_{self.critical.pk}": "fail",
+                f"result_{self.minor.pk}": "pass",
+                "photo": [tiny_png(), tiny_png()],
+            },
+        )
+        inspection = Inspection.objects.get()
+        self.assertRedirects(saved, f"/inspections/{inspection.pk}/")
+        self.assertEqual(inspection.photos.count(), 2)
 
 
 class ManageEditTests(TestCase):

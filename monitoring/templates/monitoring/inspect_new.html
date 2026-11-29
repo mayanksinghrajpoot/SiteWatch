@@ -74,7 +74,8 @@
   </label>
   <label>
     Photo evidence
-    <input class="field file" type="file" name="photo" accept="image/*" capture="environment">
+    <input class="field file" type="file" name="photo" accept="image/*" capture="environment" multiple>
+    <span class="meta">Required when a critical line fails. You can attach more than one.</span>
   </label>
   <button class="btn" type="submit" {% if not items %}disabled{% endif %}>Submit inspection</button>
 </form>
