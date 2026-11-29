@@ -356,7 +356,8 @@ label, .stack p {
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-quiet { background: var(--navy); }
 .btn-small { padding: 0.5rem 0.75rem; font-size: 0.85rem; }
-.row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.row-actions .field { width: auto; min-width: 9rem; flex: 1; }
 .checklist-name { margin: 0.9rem 0 0.2rem; font-size: 1rem; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.8rem; }
 .filter-row { display: flex; gap: 0.8rem; }

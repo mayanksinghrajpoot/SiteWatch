@@ -11,11 +11,13 @@ from django.utils import timezone
 from django.utils.formats import date_format
 from django.views.decorators.http import require_POST
 
+from .accounts import invite_user, send_password_link
 from .forms import (
     AssignActionForm,
     ChecklistItemForm,
     ChecklistTemplateForm,
     EquipmentForm,
+    InviteForm,
     SiteAccessForm,
     SiteForm,
 )
@@ -517,6 +519,7 @@ def manage(request):
     template_form = ChecklistTemplateForm(prefix="template")
     item_form = ChecklistItemForm(prefix="item")
     access_form = SiteAccessForm()
+    invite_form = InviteForm()
     site_error = equipment_error = item_error = None
     action = request.POST.get("action")
 
@@ -598,6 +601,40 @@ def manage(request):
                 person.profile.sites.set(access_form.cleaned_data["sites"])
                 messages.success(request, f"Updated site access for {person.username}.")
                 return redirect("manage")
+        elif action == "invite":
+            invite_form = InviteForm(request.POST)
+            if invite_form.is_valid():
+                person = invite_user(
+                    username=invite_form.cleaned_data["username"],
+                    email=invite_form.cleaned_data["email"],
+                    first_name=invite_form.cleaned_data["first_name"],
+                    role=invite_form.cleaned_data["role"],
+                    sites=invite_form.cleaned_data["sites"],
+                )
+                if send_password_link(request, person):
+                    messages.success(request, f"Invited {person.username}. A password link is on its way.")
+                else:
+                    messages.error(request, f"Created {person.username}, but the password email did not send.")
+                return redirect("manage")
+        elif action == "role":
+            person = get_object_or_404(User.objects.select_related("profile"), pk=request.POST.get("user_id"))
+            role = request.POST.get("role")
+            if role not in dict(Profile.ROLE_CHOICES):
+                messages.error(request, "Choose a real role.")
+            elif person.pk == request.user.pk and role != Profile.ROLE_ADMIN:
+                messages.error(request, "You cannot remove your own admin access.")
+            else:
+                person.profile.role = role
+                person.profile.save(update_fields=["role"])
+                messages.success(request, f"{person.username} is now {person.profile.get_role_display().lower()}.")
+            return redirect("manage")
+        elif action == "reset_password":
+            person = get_object_or_404(User, pk=request.POST.get("user_id"))
+            if send_password_link(request, person):
+                messages.success(request, f"Password link sent to {person.email}.")
+            else:
+                messages.error(request, f"{person.username} needs an email address before a link can be sent.")
+            return redirect("manage")
 
     sites = list(Site.objects.all())
     machines = list(Equipment.objects.select_related("site", "template"))
@@ -614,6 +651,8 @@ def manage(request):
             "equipment_edit_forms": _instance_forms(machines, EquipmentForm, "equipment", equipment_error),
             "item_edit_forms": _instance_forms(items, ChecklistItemForm, "item", item_error),
             "access_form": access_form,
+            "invite_form": invite_form,
+            "roles": Profile.ROLE_CHOICES,
             "staff": User.objects.select_related("profile").prefetch_related("profile__sites").order_by("username"),
         },
     )

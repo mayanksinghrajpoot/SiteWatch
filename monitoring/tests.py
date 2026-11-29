@@ -1,8 +1,9 @@
 import io
-
+import re
 from datetime import timedelta
 
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
@@ -474,3 +475,60 @@ class ManageEditTests(TestCase):
         blocked = self.client.get("/manage/")
         self.assertContains(blocked, "Your role cannot open this page.", status_code=403)
         self.assertContains(blocked, "Dashboard", status_code=403)
+
+
+class PeopleAdminTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("admin", password="demo1234", email="admin@example.com")
+        self.admin.profile.role = Profile.ROLE_ADMIN
+        self.admin.profile.save()
+        self.site = Site.objects.create(name="North Plant", address="14 Foundry Road")
+
+    def test_invite_role_change_and_password_link(self):
+        self.client.login(username="admin", password="demo1234")
+        invited = self.client.post(
+            "/manage/",
+            {
+                "action": "invite",
+                "username": "rita",
+                "email": "rita@example.com",
+                "first_name": "Rita",
+                "role": Profile.ROLE_INSPECTOR,
+                "sites": [self.site.pk],
+            },
+        )
+        self.assertRedirects(invited, "/manage/")
+        rita = User.objects.get(username="rita")
+        self.assertEqual(rita.first_name, "Rita")
+        self.assertEqual(rita.profile.role, Profile.ROLE_INSPECTOR)
+        self.assertEqual(list(rita.profile.sites.all()), [self.site])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("rita@example.com", mail.outbox[0].to)
+
+        changed = self.client.post(
+            "/manage/",
+            {"action": "role", "user_id": rita.pk, "role": Profile.ROLE_SUPERVISOR},
+        )
+        self.assertRedirects(changed, "/manage/")
+        rita.profile.refresh_from_db()
+        self.assertEqual(rita.profile.role, Profile.ROLE_SUPERVISOR)
+
+        kept = self.client.post(
+            "/manage/",
+            {"action": "role", "user_id": self.admin.pk, "role": Profile.ROLE_INSPECTOR},
+        )
+        self.assertRedirects(kept, "/manage/")
+        self.admin.profile.refresh_from_db()
+        self.assertEqual(self.admin.profile.role, Profile.ROLE_ADMIN)
+
+        self.client.logout()
+        self.assertContains(self.client.get("/accounts/login/"), "Forgot password?")
+        link = re.search(r"https?://[^/\s]+(/accounts/reset/\S+)", mail.outbox[0].body).group(1)
+        landed = self.client.get(link, follow=True)
+        self.assertEqual(landed.status_code, 200)
+        saved = self.client.post(
+            landed.request["PATH_INFO"],
+            {"new_password1": "Plantfloor1!", "new_password2": "Plantfloor1!"},
+        )
+        self.assertRedirects(saved, "/accounts/reset/done/")
+        self.assertTrue(self.client.login(username="rita", password="Plantfloor1!"))

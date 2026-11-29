@@ -55,5 +55,5 @@ python manage.py collectstatic --noinput
 gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000}
 ```
 
-4. Create the first admin with `python manage.py createsuperuser`. In Django admin, set that user's profile role to Admin. Add inspectors and supervisors the same way.
+4. Create the first admin with `python manage.py createsuperuser`. In Django admin, set that user's profile role to Admin. After that, invite inspectors and supervisors from Manage. Set `EMAIL_HOST` so those invites and critical-alert emails leave the console.
 5. Keep the `media/` folder on persistent disk. Django does not serve uploaded photos when debug is off, so point nginx, or the platform file mount, at `media/` for the `/media/` URL.

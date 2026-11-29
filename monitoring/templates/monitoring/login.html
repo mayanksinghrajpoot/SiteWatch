@@ -24,5 +24,6 @@
     <input type="hidden" name="next" value="{{ next }}">
     <button class="btn" type="submit">Sign in</button>
   </form>
+  <p class="hint"><a href="{% url 'password_reset' %}">Forgot password?</a></p>
 </section>
 {% endblock %}

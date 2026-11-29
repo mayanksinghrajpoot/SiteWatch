@@ -67,19 +67,46 @@
   {% endfor %}
 </section>
 
+<section class="panel panel-wide">
+  <header class="panel-head"><h2>People</h2></header>
+  <p class="meta">Invite someone, set their role, and email a link so they choose their own password.</p>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="invite">
+    {{ invite_form.as_p }}
+    <button class="btn" type="submit">Send invite</button>
+  </form>
+  {% for person in staff %}
+    <article class="row-card">
+      <strong>{{ person.get_full_name|default:person.username }}</strong>
+      <span class="meta">{{ person.username }} · {{ person.email|default:"No email" }}</span>
+      <span class="meta">
+        {% for site in person.profile.sites.all %}{{ site.name }}{% if not forloop.last %}, {% endif %}{% empty %}No sites{% endfor %}
+      </span>
+      <form method="post" class="row-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="role">
+        <input type="hidden" name="user_id" value="{{ person.pk }}">
+        <select class="field" name="role">
+          {% for value, label in roles %}
+            <option value="{{ value }}" {% if person.profile.role == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-small" type="submit">Save role</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="reset_password">
+        <input type="hidden" name="user_id" value="{{ person.pk }}">
+        <button class="btn btn-quiet btn-small" type="submit">Email password link</button>
+      </form>
+    </article>
+  {% endfor %}
+</section>
+
 <section class="panel">
   <header class="panel-head"><h2>Site access</h2></header>
   <p class="meta">Inspectors and supervisors only see the sites you assign. Admins see every site.</p>
-  <ul class="plain-list">
-    {% for person in staff %}
-      <li>
-        {{ person.username }}
-        <span class="meta">
-          {% for site in person.profile.sites.all %}{{ site.name }}{% if not forloop.last %}, {% endif %}{% empty %}No sites{% endfor %}
-        </span>
-      </li>
-    {% endfor %}
-  </ul>
   <form method="post" class="stack">
     {% csrf_token %}
     <input type="hidden" name="action" value="access">
