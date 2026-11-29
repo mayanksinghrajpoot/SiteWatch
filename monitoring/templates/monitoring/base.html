@@ -62,5 +62,12 @@
   </nav>
   {% endblock %}
   {% block extra_js %}{% endblock %}
+  {% if user.is_authenticated %}
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("{% url 'service_worker' %}");
+    }
+  </script>
+  {% endif %}
 </body>
 </html>

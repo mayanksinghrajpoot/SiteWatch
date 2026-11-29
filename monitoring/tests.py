@@ -322,6 +322,16 @@ class InspectionFlowTests(TestCase):
         self.assertEqual(image["Content-Type"], "image/png")
         self.assertTrue(image.content.startswith(b"\x89PNG"))
 
+    def test_inspect_page_queues_a_round_when_the_network_drops(self):
+        self.client.login(username="inspector", password="demo1234")
+        page = self.client.get(f"/inspect/new/?equipment={self.machine.pk}")
+        self.assertContains(page, "data-offline-queue")
+        self.assertContains(page, "offline.js")
+        self.assertContains(page, "/sw.js")
+        worker = self.client.get("/sw.js")
+        self.assertContains(worker, "sitewatch-shell")
+        self.assertIn("javascript", worker["Content-Type"])
+
     def test_people_only_see_sites_they_are_assigned(self):
         other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")
         pump = Equipment.objects.create(

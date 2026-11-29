@@ -1,6 +1,8 @@
 import io
+from pathlib import Path
 
 import qrcode
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
@@ -163,6 +165,14 @@ def live_payload(user):
         ],
         "updated_at": stamp(timezone.now()),
     }
+
+
+def service_worker(request):
+    script = Path(settings.BASE_DIR) / "monitoring" / "static" / "monitoring" / "sw.js"
+    response = HttpResponse(script.read_text(), content_type="application/javascript")
+    response["Cache-Control"] = "no-cache"
+    response["Service-Worker-Allowed"] = "/"
+    return response
 
 
 @login_required

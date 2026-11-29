@@ -15,7 +15,8 @@
   </ul>
 {% endif %}
 
-<form method="post" enctype="multipart/form-data" class="stack">
+<p class="meta">If the network drops, this phone keeps the finished round and sends it when the connection returns.</p>
+<form method="post" enctype="multipart/form-data" class="stack" data-offline-queue>
   {% csrf_token %}
   <label>
     Machine
@@ -79,4 +80,9 @@
   </label>
   <button class="btn" type="submit" {% if not items %}disabled{% endif %}>Submit inspection</button>
 </form>
+{% endblock %}
+
+{% block extra_js %}
+{% load static %}
+<script src="{% static 'monitoring/js/offline.js' %}"></script>
 {% endblock %}
