@@ -105,7 +105,11 @@
     return article;
   }
 
+  let pending = false;
+
   async function tick() {
+    if (document.hidden || pending) return;
+    pending = true;
     try {
       const target = new URL(url, window.location.href);
       if (root.dataset.liveView === "alerts") {
@@ -166,9 +170,19 @@
       setPill(true);
     } catch (error) {
       setPill(false);
+    } finally {
+      pending = false;
     }
   }
 
-  tick();
-  window.setInterval(tick, 5000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) tick();
+  });
+
+  // The HTML already has the current lists. Wait one interval so the first
+  // paint is not followed by a second copy of the same request.
+  window.setTimeout(function () {
+    tick();
+    window.setInterval(tick, 5000);
+  }, 5000);
 })();

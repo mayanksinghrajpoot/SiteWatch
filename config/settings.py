@@ -72,6 +72,11 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
+# The session row was a Neon round trip on every page. A signed cookie keeps
+# the same login data without that query. Role and site access still come
+# from the database.
+SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
+
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 RUNNING_TESTS = "test" in sys.argv
 if DATABASE_URL and not RUNNING_TESTS:

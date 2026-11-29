@@ -7,6 +7,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from .notifications import notify_critical_alert
+from .queries import run_together
 from .models import (
     Alert,
     ChecklistTemplate,
@@ -68,10 +69,12 @@ def schedule_state(equipment, today=None):
     return "scheduled"
 
 
-def schedule_rows(site_ids, today=None):
+def schedule_rows(site_ids, today=None, machines=None):
     due = []
     overdue = []
-    for machine in active_equipment().filter(site_id__in=site_ids).select_related("site"):
+    if machines is None:
+        machines = active_equipment().filter(site_id__in=site_ids).select_related("site")
+    for machine in machines:
         state = schedule_state(machine, today)
         if state == "scheduled":
             continue
@@ -91,13 +94,43 @@ def trend_report(site_ids):
     today = timezone.localdate()
     start = today - timedelta(days=13)
     start_at = timezone.make_aware(datetime.combine(start, time.min))
-    counted = {
-        row["day"]: row["total"]
-        for row in Inspection.objects.filter(equipment__site_id__in=site_ids, submitted_at__gte=start_at)
-        .annotate(day=TruncDate("submitted_at"))
-        .values("day")
-        .annotate(total=Count("id"))
-    }
+
+    def day_counts():
+        return list(
+            Inspection.objects.filter(equipment__site_id__in=site_ids, submitted_at__gte=start_at)
+            .annotate(day=TruncDate("submitted_at"))
+            .values("day")
+            .annotate(total=Count("id"))
+        )
+
+    def machine_rows():
+        return list(
+            Equipment.objects.filter(site_id__in=site_ids, archived_at__isnull=True, site__archived_at__isnull=True)
+            .annotate(
+                rounds=Count("inspections", filter=Q(inspections__submitted_at__gte=start_at)),
+                fails=Count(
+                    "inspections",
+                    filter=Q(
+                        inspections__submitted_at__gte=start_at,
+                        inspections__overall_result=Inspection.RESULT_FAIL,
+                    ),
+                ),
+            )
+            .filter(rounds__gt=0)
+            .order_by("-fails", "code")
+        )
+
+    def acknowledged():
+        return list(
+            Alert.objects.filter(
+                equipment__site_id__in=site_ids,
+                acknowledged_at__isnull=False,
+                created_at__gte=start_at,
+            ).only("created_at", "acknowledged_at")
+        )
+
+    counted_rows, machines, samples = run_together([day_counts, machine_rows, acknowledged])
+    counted = {row["day"]: row["total"] for row in counted_rows}
     days = []
     for offset in range(14):
         day = start + timedelta(days=offset)
@@ -106,21 +139,6 @@ def trend_report(site_ids):
     for row in days:
         row["label"] = row["day"].strftime("%b ") + str(row["day"].day)
         row["width"] = 0 if peak == 0 else round(row["total"] * 100 / peak)
-    machines = (
-        Equipment.objects.filter(site_id__in=site_ids, archived_at__isnull=True, site__archived_at__isnull=True)
-        .annotate(
-            rounds=Count("inspections", filter=Q(inspections__submitted_at__gte=start_at)),
-            fails=Count(
-                "inspections",
-                filter=Q(
-                    inspections__submitted_at__gte=start_at,
-                    inspections__overall_result=Inspection.RESULT_FAIL,
-                ),
-            ),
-        )
-        .filter(rounds__gt=0)
-        .order_by("-fails", "code")
-    )
     fail_rates = [
         {
             "code": machine.code,
@@ -133,11 +151,7 @@ def trend_report(site_ids):
     ]
     samples = [
         (alert.acknowledged_at - alert.created_at).total_seconds()
-        for alert in Alert.objects.filter(
-            equipment__site_id__in=site_ids,
-            acknowledged_at__isnull=False,
-            created_at__gte=start_at,
-        ).only("created_at", "acknowledged_at")
+        for alert in samples
     ]
     acknowledge_hours = round(sum(samples) / len(samples) / 3600, 1) if samples else None
     return {

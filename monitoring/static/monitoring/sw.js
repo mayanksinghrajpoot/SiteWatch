@@ -31,6 +31,8 @@ self.addEventListener("notificationclick", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const path = new URL(event.request.url).pathname;
+  if (path.startsWith("/api/") || path.startsWith("/push/") || path.startsWith("/accounts/")) return;
   event.respondWith(
     fetch(event.request)
       .then((response) => {

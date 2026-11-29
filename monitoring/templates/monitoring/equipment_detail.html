@@ -41,7 +41,7 @@
 {% if can_inspect %}
 <section class="panel qr-card">
   <h2>Scan to inspect</h2>
-  <img src="{% url 'equipment_qr' equipment.pk %}" width="220" height="220" alt="QR code that opens the checklist for {{ equipment.code }}">
+  <img src="{% url 'equipment_qr' equipment.pk %}" width="220" height="220" alt="QR code that opens the checklist for {{ equipment.code }}" loading="lazy" decoding="async">
   <p class="meta">The phone camera opens this machine's checklist.</p>
 </section>
 {% endif %}

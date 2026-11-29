@@ -5,14 +5,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Sitewatch{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'monitoring/css/colors.css' %}?v=10">
-  <link rel="stylesheet" href="{% static 'monitoring/css/app.css' %}?v=10">
+  <link rel="stylesheet" href="{% static 'monitoring/css/colors.css' %}?v=14">
+  <link rel="stylesheet" href="{% static 'monitoring/css/app.css' %}?v=14">
 </head>
 <body class="{% block body_class %}app{% endblock %}">
-  <div class="liquid" aria-hidden="true"></div>
+  <div class="liquid" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+    <span class="orb orb-d"></span>
+  </div>
   {% block topbar %}
   <header class="topbar">
     <a class="brand" href="{% url 'dashboard' %}">Sitewatch</a>
@@ -68,7 +70,13 @@
   {% if user.is_authenticated %}
   <script>
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("{% url 'service_worker' %}");
+      window.addEventListener("load", function () {
+        var register = function () {
+          navigator.serviceWorker.register("{% url 'service_worker' %}");
+        };
+        if ("requestIdleCallback" in window) requestIdleCallback(register, { timeout: 3000 });
+        else window.setTimeout(register, 1500);
+      });
     }
   </script>
   {% endif %}

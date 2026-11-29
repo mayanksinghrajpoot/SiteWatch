@@ -1,5 +1,6 @@
 import io
 import json
+from math import ceil
 from pathlib import Path
 
 import qrcode
@@ -8,8 +9,8 @@ from django.contrib import messages
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.core.paginator import Page, Paginator
+from django.db.models import Count, Q, Window
 from django.forms import ImageField
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -39,6 +40,7 @@ from .models import (
     PushSubscription,
     Site,
 )
+from .queries import open_alert_count, run_together
 from .roles import assigned_site_ids, get_role, require_roles
 from .services import (
     active_equipment,
@@ -57,8 +59,50 @@ from .services import (
 PAGE_SIZE = 10
 
 
-def page_of(request, queryset):
-    return Paginator(queryset, PAGE_SIZE).get_page(request.GET.get("page"))
+def _page_number(request):
+    raw = request.GET.get("page") or "1"
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 1
+
+
+def paired_page(request, build_qs):
+    """One query returns this page and the full count, unless the page is out of range."""
+    requested = _page_number(request)
+    guess = requested if requested >= 1 else 1
+    start = (guess - 1) * PAGE_SIZE
+    rows = list(build_qs().annotate(_page_total=Window(expression=Count("pk")))[start : start + PAGE_SIZE])
+    total = rows[0]._page_total if rows else 0
+    if not rows and requested > 1:
+        total = build_qs().count()
+    last = max(1, ceil(total / PAGE_SIZE)) if total else 1
+    number = requested if 1 <= requested <= last else last
+    if number != guess:
+        start = (number - 1) * PAGE_SIZE
+        rows = list(build_qs()[start : start + PAGE_SIZE])
+    paginator = Paginator(rows, PAGE_SIZE)
+    paginator.count = total
+    return Page(rows, number, paginator)
+
+
+def _with_nav_count(user, func):
+    get_role(user)
+    value, total = run_together([func, lambda: open_alert_count(user)])
+    user._open_alert_count = total
+    return value
+
+
+def _choices(rows, label, blank=False):
+    choices = [(row.pk, label(row)) for row in rows]
+    if blank:
+        return [("", "---------"), *choices]
+    return choices
+
+
+def _set_choices(form, **named):
+    for name, choices in named.items():
+        form.fields[name].choices = choices
 
 
 RESULT_VALUES = {
@@ -124,25 +168,42 @@ def alert_payload(alert):
 
 
 def live_payload(user):
-    site_ids = assigned_site_ids(user)
+    get_role(user)
+
+    def machines():
+        return list(
+            active_equipment().filter(site_id__in=assigned_site_ids(user)).select_related("site")
+        )
+
+    def alerts():
+        return list(
+            Alert.objects.unresolved()
+            .filter(equipment__site_id__in=assigned_site_ids(user))
+            .select_related("equipment", "acknowledged_by")
+            .annotate(open_total=Window(expression=Count("pk")))[:5]
+        )
+
+    def inspections():
+        return list(
+            Inspection.objects.filter(equipment__site_id__in=assigned_site_ids(user)).select_related(
+                "equipment", "equipment__site", "inspector"
+            )[:5]
+        )
+
+    machine_rows, alert_rows, inspection_rows = run_together([machines, alerts, inspections])
+    open_alerts = alert_rows[0].open_total if alert_rows else 0
     counts = {
         Equipment.STATUS_OPERATIONAL: 0,
         Equipment.STATUS_WARNING: 0,
         Equipment.STATUS_CRITICAL: 0,
         Equipment.STATUS_OFFLINE: 0,
     }
-    for row in active_equipment().filter(site_id__in=site_ids).values("status").annotate(total=Count("id")):
-        counts[row["status"]] = row["total"]
-
-    alerts = (
-        Alert.objects.unresolved()
-        .filter(equipment__site_id__in=site_ids)
-        .select_related("equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by")[:5]
-    )
-    inspections = Inspection.objects.filter(equipment__site_id__in=site_ids).select_related(
-        "equipment", "equipment__site", "inspector"
-    )[:5]
-    due, overdue = schedule_rows(site_ids)
+    for machine in machine_rows:
+        if machine.status in counts:
+            counts[machine.status] += 1
+    due, overdue = schedule_rows(None, machines=machine_rows)
+    alerts = alert_rows
+    inspections = inspection_rows
 
     return {
         "counts": counts,
@@ -150,7 +211,7 @@ def live_payload(user):
         "due_today_count": len(due),
         "overdue": overdue[:5],
         "overdue_count": len(overdue),
-        "open_alerts": Alert.objects.unresolved().filter(equipment__site_id__in=site_ids).count(),
+        "open_alerts": open_alerts,
         "alerts": [alert_payload(alert) for alert in alerts],
         "inspections": [
             {
@@ -206,23 +267,36 @@ def service_worker(request):
 
 @login_required
 def dashboard(request):
+    payload = live_payload(request.user)
+    request.user._open_alert_count = payload["open_alerts"]
     return render(
         request,
         "monitoring/dashboard.html",
-        {"live": live_payload(request.user), "role_label": dict(Profile.ROLE_CHOICES).get(get_role(request.user), "")},
+        {"live": payload, "role_label": dict(Profile.ROLE_CHOICES).get(get_role(request.user), "")},
     )
 
 
 def alerts_live_payload(request):
-    site_ids = assigned_site_ids(request.user)
-    alerts = Alert.objects.filter(equipment__site_id__in=site_ids).select_related(
-        "equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by"
-    )
-    if (request.GET.get("state") or "open") != "all":
-        alerts = alerts.unresolved()
-    page = page_of(request, alerts)
+    get_role(request.user)
+    show_all = (request.GET.get("state") or "open") == "all"
+
+    def build():
+        alerts = Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
+            "equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by"
+        )
+        if not show_all:
+            alerts = alerts.unresolved()
+        return alerts
+
+    if show_all:
+        page, open_alerts = run_together(
+            [lambda: paired_page(request, build), lambda: open_alert_count(request.user)]
+        )
+    else:
+        page = paired_page(request, build)
+        open_alerts = page.paginator.count
     return {
-        "open_alerts": Alert.objects.unresolved().filter(equipment__site_id__in=site_ids).count(),
+        "open_alerts": open_alerts,
         "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
         "alerts": [alert_payload(alert) for alert in page],
         "updated_at": stamp(timezone.now()),
@@ -242,26 +316,44 @@ def live_status(request):
 
 @login_required
 def site_list(request):
-    sites = Site.objects.active().filter(pk__in=assigned_site_ids(request.user)).annotate(
-        machine_count=Count("equipment", filter=Q(equipment__archived_at__isnull=True))
+    sites = _with_nav_count(
+        request.user,
+        lambda: list(
+            Site.objects.active()
+            .filter(pk__in=assigned_site_ids(request.user))
+            .annotate(machine_count=Count("equipment", filter=Q(equipment__archived_at__isnull=True)))
+        ),
     )
     return render(request, "monitoring/sites.html", {"sites": sites})
 
 
 @login_required
 def site_detail(request, pk):
-    site = get_object_or_404(Site.objects.filter(pk__in=assigned_site_ids(request.user)), pk=pk)
-    equipment = site.equipment.active()
+    def load():
+        site = get_object_or_404(Site.objects.filter(pk__in=assigned_site_ids(request.user)), pk=pk)
+        return site, list(site.equipment.active())
+
+    site, equipment = _with_nav_count(request.user, load)
     return render(request, "monitoring/site_detail.html", {"site": site, "equipment": equipment})
 
 
 @login_required
 def equipment_detail(request, pk):
-    equipment = get_object_or_404(
-        Equipment.objects.select_related("site").filter(site_id__in=assigned_site_ids(request.user)),
-        pk=pk,
+    get_role(request.user)
+    equipment, inspections, open_alerts = run_together(
+        [
+            lambda: get_object_or_404(
+                Equipment.objects.select_related("site").filter(site_id__in=assigned_site_ids(request.user)),
+                pk=pk,
+            ),
+            lambda: paired_page(
+                request,
+                lambda: Inspection.objects.filter(equipment_id=pk).select_related("inspector"),
+            ),
+            lambda: open_alert_count(request.user),
+        ]
     )
-    inspections = page_of(request, equipment.inspections.select_related("inspector"))
+    request.user._open_alert_count = open_alerts
     return render(
         request,
         "monitoring/equipment_detail.html",
@@ -289,17 +381,24 @@ def equipment_qr(request, pk):
     image = qrcode.make(target)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
-    return HttpResponse(buffer.getvalue(), content_type="image/png")
+    response = HttpResponse(buffer.getvalue(), content_type="image/png")
+    response["Cache-Control"] = "private, max-age=86400"
+    return response
 
 
 @login_required
 def machine_list(request):
     status = request.GET.get("status") or ""
-    machines = active_equipment().filter(site_id__in=assigned_site_ids(request.user)).select_related("site")
-    if status in dict(Equipment.STATUS_CHOICES):
-        machines = machines.filter(status=status)
-    else:
+    if status not in dict(Equipment.STATUS_CHOICES):
         status = ""
+
+    def load():
+        machines = active_equipment().filter(site_id__in=assigned_site_ids(request.user)).select_related("site")
+        if status:
+            machines = machines.filter(status=status)
+        return list(machines)
+
+    machines = _with_nav_count(request.user, load)
     return render(
         request,
         "monitoring/machines.html",
@@ -309,25 +408,37 @@ def machine_list(request):
 
 @login_required
 def trends(request):
-    report = trend_report(assigned_site_ids(request.user))
+    get_role(request.user)
+    report, open_alerts = run_together(
+        [
+            lambda: trend_report(assigned_site_ids(request.user)),
+            lambda: open_alert_count(request.user),
+        ]
+    )
+    request.user._open_alert_count = open_alerts
     return render(request, "monitoring/trends.html", report)
 
 
 @login_required
 def schedule(request):
-    due, overdue = schedule_rows(assigned_site_ids(request.user))
+    due, overdue = _with_nav_count(request.user, lambda: schedule_rows(assigned_site_ids(request.user)))
     return render(request, "monitoring/schedule.html", {"due": due, "overdue": overdue})
 
 
 @login_required
 def inspect_new(request):
-    equipment_list = active_equipment().filter(site_id__in=assigned_site_ids(request.user)).select_related(
-        "site", "template"
+    equipment_list = _with_nav_count(
+        request.user,
+        lambda: list(
+            active_equipment()
+            .filter(site_id__in=assigned_site_ids(request.user))
+            .select_related("site", "template")
+        ),
     )
     selected_id = request.POST.get("equipment") or request.GET.get("equipment") or ""
     selected = None
     if selected_id:
-        selected = equipment_list.filter(pk=selected_id).first()
+        selected = next((machine for machine in equipment_list if str(machine.pk) == str(selected_id)), None)
     template = selected.template if selected else None
     items = list(template.items.active()) if template else []
 
@@ -393,14 +504,16 @@ def inspect_new(request):
 
 @login_required
 def inspection_detail(request, pk):
-    inspection = get_object_or_404(
-        Inspection.objects.select_related("equipment", "equipment__site", "inspector", "template").filter(
-            equipment__site_id__in=assigned_site_ids(request.user)
-        ),
-        pk=pk,
-    )
-    results = inspection.results.select_related("item")
-    photos = inspection.photos.all()
+    def load():
+        inspection = get_object_or_404(
+            Inspection.objects.select_related("equipment", "equipment__site", "inspector", "template").filter(
+                equipment__site_id__in=assigned_site_ids(request.user)
+            ),
+            pk=pk,
+        )
+        return inspection, list(inspection.results.select_related("item")), list(inspection.photos.all())
+
+    inspection, results, photos = _with_nav_count(request.user, load)
     return render(
         request,
         "monitoring/inspection_detail.html",
@@ -410,26 +523,41 @@ def inspection_detail(request, pk):
 
 @login_required
 def inspection_list(request):
-    site_ids = assigned_site_ids(request.user)
-    inspections = Inspection.objects.filter(equipment__site_id__in=site_ids).select_related(
-        "equipment", "equipment__site", "inspector"
-    )
+    get_role(request.user)
     site_id = request.GET.get("site") or ""
     equipment_id = request.GET.get("equipment") or ""
     result = request.GET.get("result") or ""
-    if site_id.isdigit():
-        inspections = inspections.filter(equipment__site_id=int(site_id))
-    if equipment_id.isdigit():
-        inspections = inspections.filter(equipment_id=int(equipment_id))
-    if result in {Inspection.RESULT_PASS, Inspection.RESULT_FAIL}:
-        inspections = inspections.filter(overall_result=result)
+
+    def build():
+        inspections = Inspection.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
+            "equipment", "equipment__site", "inspector"
+        )
+        if site_id.isdigit():
+            inspections = inspections.filter(equipment__site_id=int(site_id))
+        if equipment_id.isdigit():
+            inspections = inspections.filter(equipment_id=int(equipment_id))
+        if result in {Inspection.RESULT_PASS, Inspection.RESULT_FAIL}:
+            inspections = inspections.filter(overall_result=result)
+        return inspections
+
+    inspections, sites, equipment_list, open_alerts = run_together(
+        [
+            lambda: paired_page(request, build),
+            lambda: list(Site.objects.filter(pk__in=assigned_site_ids(request.user))),
+            lambda: list(
+                Equipment.objects.filter(site_id__in=assigned_site_ids(request.user)).select_related("site")
+            ),
+            lambda: open_alert_count(request.user),
+        ]
+    )
+    request.user._open_alert_count = open_alerts
     return render(
         request,
         "monitoring/inspections.html",
         {
-            "inspections": page_of(request, inspections),
-            "sites": Site.objects.filter(pk__in=site_ids),
-            "equipment_list": Equipment.objects.filter(site_id__in=site_ids).select_related("site"),
+            "inspections": inspections,
+            "sites": sites,
+            "equipment_list": equipment_list,
             "filters": {"site": site_id, "equipment": equipment_id, "result": result},
         },
     )
@@ -457,13 +585,22 @@ def _can_supervise(user):
 
 def _render_alert(request, alert, errors=None, fix_note=""):
     action = corrective_for(alert)
+    people = _with_nav_count(
+        request.user,
+        lambda: list(User.objects.filter(is_active=True).order_by("username")),
+    )
+    assign_form = AssignActionForm()
+    _set_choices(
+        assign_form,
+        assignee=_choices(people, lambda person: person.get_full_name() or person.username, blank=True),
+    )
     return render(
         request,
         "monitoring/alert_detail.html",
         {
             "alert": alert,
             "action": action,
-            "assign_form": AssignActionForm(),
+            "assign_form": assign_form,
             "can_assign": _can_supervise(request.user) and alert.resolved_at is None,
             "can_close": (
                 action is not None
@@ -530,18 +667,32 @@ def close_alert(request, pk):
 
 @login_required
 def alert_list(request):
-    alerts = Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
-        "equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by"
-    )
+    get_role(request.user)
     state = request.GET.get("state") or "open"
     if state != "all":
         state = "open"
-        alerts = alerts.unresolved()
+
+    def build():
+        alerts = Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
+            "equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by"
+        )
+        if state != "all":
+            alerts = alerts.unresolved()
+        return alerts
+
+    if state == "open":
+        alerts = paired_page(request, build)
+        request.user._open_alert_count = alerts.paginator.count
+    else:
+        alerts, open_alerts = run_together(
+            [lambda: paired_page(request, build), lambda: open_alert_count(request.user)]
+        )
+        request.user._open_alert_count = open_alerts
     return render(
         request,
         "monitoring/alerts.html",
         {
-            "alerts": page_of(request, alerts),
+            "alerts": alerts,
             "state": state,
             "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
         },
@@ -712,9 +863,44 @@ def manage(request):
                 messages.error(request, f"{person.username} needs an email address before a link can be sent.")
             return redirect("manage")
 
-    sites = list(Site.objects.all())
-    machines = list(Equipment.objects.select_related("site", "template"))
-    items = list(ChecklistItem.objects.select_related("template").order_by("template_id", "order", "id"))
+    def load_manage():
+        return run_together(
+            [
+                lambda: list(Site.objects.all()),
+                lambda: list(Equipment.objects.select_related("site", "template")),
+                lambda: list(
+                    ChecklistItem.objects.select_related("template").order_by("template_id", "order", "id")
+                ),
+                lambda: list(ChecklistTemplate.objects.order_by("id")),
+                lambda: list(
+                    User.objects.select_related("profile").prefetch_related("profile__sites").order_by("username")
+                ),
+            ]
+        )
+
+    sites, machines, items, templates, staff = _with_nav_count(request.user, load_manage)
+    site_choices = _choices(sites, lambda site: site.name, blank=True)
+    template_choices = _choices(templates, lambda template: template.name, blank=True)
+    site_checks = _choices(sites, lambda site: site.name)
+    user_choices = _choices(
+        staff,
+        lambda person: (
+            f"{person.username} ({person.profile.get_role_display()})"
+            if getattr(person, "profile", None) is not None
+            else person.username
+        ),
+        blank=True,
+    )
+    _set_choices(equipment_form, site=site_choices, template=template_choices)
+    equipment_edit_forms = _instance_forms(machines, EquipmentForm, "equipment", equipment_error)
+    for form in equipment_edit_forms:
+        _set_choices(form, site=site_choices, template=template_choices)
+    item_edit_forms = _instance_forms(items, ChecklistItemForm, "item", item_error)
+    _set_choices(item_form, template=template_choices)
+    for form in item_edit_forms:
+        _set_choices(form, template=template_choices)
+    _set_choices(access_form, user=user_choices, sites=site_checks)
+    _set_choices(invite_form, sites=site_checks)
     return render(
         request,
         "monitoring/manage.html",
@@ -724,12 +910,12 @@ def manage(request):
             "template_form": template_form,
             "item_form": item_form,
             "site_edit_forms": _instance_forms(sites, SiteForm, "site", site_error),
-            "equipment_edit_forms": _instance_forms(machines, EquipmentForm, "equipment", equipment_error),
-            "item_edit_forms": _instance_forms(items, ChecklistItemForm, "item", item_error),
+            "equipment_edit_forms": equipment_edit_forms,
+            "item_edit_forms": item_edit_forms,
             "access_form": access_form,
             "invite_form": invite_form,
             "roles": Profile.ROLE_CHOICES,
-            "staff": User.objects.select_related("profile").prefetch_related("profile__sites").order_by("username"),
+            "staff": staff,
         },
     )
 
