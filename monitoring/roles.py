@@ -1,7 +1,7 @@
 from functools import wraps
 
-from django.http import HttpResponseForbidden
 from django.contrib.auth.decorators import login_required
+from django.shortcuts import render
 
 from .models import Profile, Site
 
@@ -28,8 +28,10 @@ def require_roles(*roles):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             if get_role(request.user) not in roles:
-                return HttpResponseForbidden(
-                    "Your role cannot open this page. Ask an admin if you need access."
+                return render(
+                    request,
+                    "monitoring/forbidden.html",
+                    status=403,
                 )
             return view(request, *args, **kwargs)
 

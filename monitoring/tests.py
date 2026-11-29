@@ -356,4 +356,6 @@ class ManageEditTests(TestCase):
 
     def test_inspector_cannot_open_manage(self):
         self.client.login(username="inspector2", password="demo1234")
-        self.assertEqual(self.client.get("/manage/").status_code, 403)
+        blocked = self.client.get("/manage/")
+        self.assertContains(blocked, "Your role cannot open this page.", status_code=403)
+        self.assertContains(blocked, "Dashboard", status_code=403)
