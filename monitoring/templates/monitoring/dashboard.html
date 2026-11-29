@@ -52,7 +52,7 @@
 <section class="panel">
   <header class="panel-head">
     <h2>Latest inspections</h2>
-    <a href="{% url 'inspect_new' %}">New check</a>
+    <span><a href="{% url 'inspection_list' %}">See all</a> · <a href="{% url 'inspect_new' %}">New check</a></span>
   </header>
   <div class="stack" data-inspection-list>
     {% for inspection in live.inspections %}

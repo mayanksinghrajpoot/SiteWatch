@@ -1,0 +1,56 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Inspections · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Inspections</h1>
+</header>
+<form method="get" class="stack">
+  <label>
+    Site
+    <select class="field" name="site">
+      <option value="">All sites</option>
+      {% for site in sites %}
+        <option value="{{ site.pk }}" {% if filters.site == site.pk|stringformat:"s" %}selected{% endif %}>{{ site.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Machine
+    <select class="field" name="equipment">
+      <option value="">All machines</option>
+      {% for machine in equipment_list %}
+        <option value="{{ machine.pk }}" {% if filters.equipment == machine.pk|stringformat:"s" %}selected{% endif %}>
+          {{ machine.code }} · {{ machine.name }}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Result
+    <select class="field" name="result">
+      <option value="">Any result</option>
+      <option value="pass" {% if filters.result == "pass" %}selected{% endif %}>Pass</option>
+      <option value="fail" {% if filters.result == "fail" %}selected{% endif %}>Fail</option>
+    </select>
+  </label>
+  <button class="btn" type="submit">Filter</button>
+</form>
+<div class="stack">
+  {% for inspection in inspections %}
+    <a class="row-card" href="{% url 'inspection_detail' inspection.pk %}">
+      <span class="pill pill-{{ inspection.overall_result }}">{{ inspection.get_overall_result_display }}</span>
+      <strong>{{ inspection.equipment.name }}</strong>
+      <span class="meta">
+        {{ inspection.equipment.site.name }} ·
+        {{ inspection.inspector.get_full_name|default:inspection.inspector.username }} ·
+        {{ inspection.submitted_at|date:"M j, H:i" }}
+      </span>
+    </a>
+  {% empty %}
+    <p class="empty">No inspections match.</p>
+  {% endfor %}
+</div>
+{% include "monitoring/pager.html" with page=inspections %}
+{% endblock %}

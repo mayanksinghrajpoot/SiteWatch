@@ -222,6 +222,34 @@ class InspectionFlowTests(TestCase):
         self.assertRedirects(saved, f"/inspections/{inspection.pk}/")
         self.assertEqual(inspection.photos.count(), 2)
 
+    def test_history_pages_keep_older_rounds(self):
+        for _ in range(11):
+            record_inspection(
+                equipment=self.machine,
+                inspector=self.inspector,
+                template=self.template,
+                item_payload=[
+                    {"item": self.critical, "result": "pass", "note": ""},
+                    {"item": self.minor, "result": "pass", "note": ""},
+                ],
+                notes="",
+                photos=None,
+            )
+        for index in range(11):
+            Alert.objects.create(
+                equipment=self.machine,
+                message=f"Paged alert {index}",
+                severity=Alert.SEVERITY_WARNING,
+            )
+        self.client.login(username="inspector", password="demo1234")
+        payload = self.client.get("/api/live-status/").json()
+        self.assertEqual(len(payload["inspections"]), 5)
+        self.assertContains(self.client.get("/inspections/?page=2"), "Page 2 of 2")
+        self.assertContains(self.client.get(f"/equipment/{self.machine.pk}/?page=2"), "Page 2 of 2")
+        self.assertContains(self.client.get("/inspections/?result=fail"), "No inspections match.")
+        self.assertContains(self.client.get("/alerts/?page=2"), "Page 2 of 2")
+        self.assertContains(self.client.get("/alerts/?state=all&page=2"), "Page 2 of 2")
+
 
 class ManageEditTests(TestCase):
     def setUp(self):

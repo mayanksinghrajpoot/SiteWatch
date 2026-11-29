@@ -47,5 +47,6 @@
       <p class="empty">No inspections recorded for this machine.</p>
     {% endfor %}
   </div>
+  {% include "monitoring/pager.html" with page=inspections %}
 </section>
 {% endblock %}

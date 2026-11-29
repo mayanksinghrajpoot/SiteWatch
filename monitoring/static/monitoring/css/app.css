@@ -377,6 +377,9 @@ label, .stack p {
 .btn-small { padding: 0.5rem 0.75rem; font-size: 0.85rem; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .checklist-name { margin: 0.9rem 0 0.2rem; font-size: 1rem; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.8rem; }
+.filter-row { display: flex; gap: 0.8rem; }
+.filter-row a.is-current { font-weight: 700; text-decoration: underline; }
 
 .inline-link { font-weight: 700; }
 .errorlist { margin: 0; padding-left: 1.1rem; color: var(--red); font-weight: 600; }

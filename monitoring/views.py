@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.forms import ImageField
 from django.http import JsonResponse
@@ -29,6 +30,13 @@ from .services import (
     status_from_latest_inspection,
     toggle_archive,
 )
+
+PAGE_SIZE = 10
+
+
+def page_of(request, queryset):
+    return Paginator(queryset, PAGE_SIZE).get_page(request.GET.get("page"))
+
 
 RESULT_VALUES = {
     InspectionResult.RESULT_PASS,
@@ -129,7 +137,7 @@ def site_detail(request, pk):
 @login_required
 def equipment_detail(request, pk):
     equipment = get_object_or_404(Equipment.objects.select_related("site"), pk=pk)
-    inspections = equipment.inspections.select_related("inspector")[:8]
+    inspections = page_of(request, equipment.inspections.select_related("inspector"))
     return render(
         request,
         "monitoring/equipment_detail.html",
@@ -228,12 +236,44 @@ def inspection_detail(request, pk):
 
 
 @login_required
+def inspection_list(request):
+    inspections = Inspection.objects.select_related("equipment", "equipment__site", "inspector")
+    site_id = request.GET.get("site") or ""
+    equipment_id = request.GET.get("equipment") or ""
+    result = request.GET.get("result") or ""
+    if site_id.isdigit():
+        inspections = inspections.filter(equipment__site_id=int(site_id))
+    if equipment_id.isdigit():
+        inspections = inspections.filter(equipment_id=int(equipment_id))
+    if result in {Inspection.RESULT_PASS, Inspection.RESULT_FAIL}:
+        inspections = inspections.filter(overall_result=result)
+    return render(
+        request,
+        "monitoring/inspections.html",
+        {
+            "inspections": page_of(request, inspections),
+            "sites": Site.objects.all(),
+            "equipment_list": Equipment.objects.select_related("site"),
+            "filters": {"site": site_id, "equipment": equipment_id, "result": result},
+        },
+    )
+
+
+@login_required
 def alert_list(request):
-    alerts = Alert.objects.select_related("equipment", "inspection", "acknowledged_by")[:40]
+    alerts = Alert.objects.select_related("equipment", "inspection", "acknowledged_by")
+    state = request.GET.get("state") or "open"
+    if state != "all":
+        state = "open"
+        alerts = alerts.unresolved()
     return render(
         request,
         "monitoring/alerts.html",
-        {"alerts": alerts, "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}},
+        {
+            "alerts": page_of(request, alerts),
+            "state": state,
+            "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
+        },
     )
 
 
