@@ -1,0 +1,272 @@
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.db.models import Count
+from django.forms import ImageField
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.formats import date_format
+from django.views.decorators.http import require_POST
+
+from .forms import ChecklistItemForm, EquipmentForm, SiteForm
+from .models import Alert, Equipment, Inspection, InspectionResult, Profile, Site
+from .roles import get_role, require_roles
+from .services import default_template, record_inspection
+
+RESULT_VALUES = {
+    InspectionResult.RESULT_PASS,
+    InspectionResult.RESULT_FAIL,
+    InspectionResult.RESULT_NA,
+}
+
+
+def stamp(dt):
+    if dt is None:
+        return ""
+    return date_format(timezone.localtime(dt), "M j, H:i")
+
+
+def live_payload():
+    counts = {
+        Equipment.STATUS_OPERATIONAL: 0,
+        Equipment.STATUS_WARNING: 0,
+        Equipment.STATUS_CRITICAL: 0,
+        Equipment.STATUS_OFFLINE: 0,
+    }
+    for row in Equipment.objects.values("status").annotate(total=Count("id")):
+        counts[row["status"]] = row["total"]
+
+    alerts = Alert.objects.filter(acknowledged_at__isnull=True).select_related("equipment", "inspection")[:5]
+    inspections = Inspection.objects.select_related("equipment", "equipment__site", "inspector")[:5]
+
+    return {
+        "counts": counts,
+        "open_alerts": Alert.objects.filter(acknowledged_at__isnull=True).count(),
+        "alerts": [
+            {
+                "id": alert.id,
+                "message": alert.message,
+                "severity": alert.severity,
+                "severity_label": alert.get_severity_display(),
+                "equipment": alert.equipment.name,
+                "code": alert.equipment.code,
+                "when": stamp(alert.created_at),
+                "href": (
+                    f"/inspections/{alert.inspection_id}/"
+                    if alert.inspection_id
+                    else f"/equipment/{alert.equipment_id}/"
+                ),
+            }
+            for alert in alerts
+        ],
+        "inspections": [
+            {
+                "id": inspection.id,
+                "equipment": inspection.equipment.name,
+                "code": inspection.equipment.code,
+                "site": inspection.equipment.site.name,
+                "result": inspection.overall_result,
+                "result_label": inspection.get_overall_result_display(),
+                "inspector": inspection.inspector.get_full_name() or inspection.inspector.username,
+                "when": stamp(inspection.submitted_at),
+                "href": f"/inspections/{inspection.id}/",
+            }
+            for inspection in inspections
+        ],
+        "updated_at": stamp(timezone.now()),
+    }
+
+
+@login_required
+def dashboard(request):
+    return render(
+        request,
+        "monitoring/dashboard.html",
+        {"live": live_payload(), "role_label": dict(Profile.ROLE_CHOICES).get(get_role(request.user), "")},
+    )
+
+
+@login_required
+def live_status(request):
+    response = JsonResponse(live_payload())
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@login_required
+def site_list(request):
+    sites = Site.objects.annotate(machine_count=Count("equipment"))
+    return render(request, "monitoring/sites.html", {"sites": sites})
+
+
+@login_required
+def site_detail(request, pk):
+    site = get_object_or_404(Site, pk=pk)
+    equipment = site.equipment.all()
+    return render(request, "monitoring/site_detail.html", {"site": site, "equipment": equipment})
+
+
+@login_required
+def equipment_detail(request, pk):
+    equipment = get_object_or_404(Equipment.objects.select_related("site"), pk=pk)
+    inspections = equipment.inspections.select_related("inspector")[:8]
+    return render(
+        request,
+        "monitoring/equipment_detail.html",
+        {"equipment": equipment, "inspections": inspections},
+    )
+
+
+@login_required
+def inspect_new(request):
+    template = default_template()
+    items = list(template.items.all())
+    equipment_list = Equipment.objects.select_related("site")
+    selected_id = request.POST.get("equipment") or request.GET.get("equipment") or ""
+    selected = None
+    if selected_id:
+        selected = equipment_list.filter(pk=selected_id).first()
+
+    errors = []
+    posted = {}
+    if request.method == "POST":
+        if selected is None:
+            errors.append("Choose a machine before submitting the check.")
+        if not items:
+            errors.append("This checklist has no items yet. An admin needs to add some.")
+        payload = []
+        for item in items:
+            result = request.POST.get(f"result_{item.id}", "")
+            note = request.POST.get(f"note_{item.id}", "").strip()
+            posted[item.id] = {"result": result, "note": note}
+            if result not in RESULT_VALUES:
+                errors.append(f"Mark “{item.text}” as Pass, Fail, or N/A.")
+            else:
+                payload.append({"item": item, "result": result, "note": note})
+        photo = None
+        uploaded = request.FILES.get("photo")
+        if uploaded:
+            try:
+                photo = ImageField().clean(uploaded)
+            except ValidationError:
+                errors.append("Attach a real image file, or leave the photo empty.")
+        if not errors and selected is not None:
+            inspection = record_inspection(
+                equipment=selected,
+                inspector=request.user,
+                template=template,
+                item_payload=payload,
+                notes=request.POST.get("notes", "").strip(),
+                photo=photo,
+            )
+            messages.success(request, "Inspection saved. The dashboard will pick it up on the next refresh.")
+            return redirect("inspection_detail", pk=inspection.pk)
+
+    for item in items:
+        saved = posted.get(item.id, {})
+        item.posted_result = saved.get("result", "")
+        item.posted_note = saved.get("note", "")
+
+    return render(
+        request,
+        "monitoring/inspect_new.html",
+        {
+            "template": template,
+            "items": items,
+            "equipment_list": equipment_list,
+            "selected": selected,
+            "errors": errors,
+            "notes": request.POST.get("notes", "") if request.method == "POST" else "",
+        },
+    )
+
+
+@login_required
+def inspection_detail(request, pk):
+    inspection = get_object_or_404(
+        Inspection.objects.select_related("equipment", "equipment__site", "inspector", "template"),
+        pk=pk,
+    )
+    results = inspection.results.select_related("item")
+    photos = inspection.photos.all()
+    return render(
+        request,
+        "monitoring/inspection_detail.html",
+        {"inspection": inspection, "results": results, "photos": photos},
+    )
+
+
+@login_required
+def alert_list(request):
+    alerts = Alert.objects.select_related("equipment", "inspection", "acknowledged_by")[:40]
+    return render(
+        request,
+        "monitoring/alerts.html",
+        {"alerts": alerts, "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}},
+    )
+
+
+@login_required
+@require_POST
+def acknowledge_alert(request, pk):
+    if get_role(request.user) not in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}:
+        messages.error(request, "Only a supervisor or admin can acknowledge an alert.")
+        return redirect("alert_list")
+    alert = get_object_or_404(Alert, pk=pk)
+    if alert.acknowledged_at is None:
+        alert.acknowledged_at = timezone.now()
+        alert.acknowledged_by = request.user
+        alert.save(update_fields=["acknowledged_at", "acknowledged_by"])
+        messages.success(request, "Alert acknowledged.")
+    return redirect("alert_list")
+
+
+
+
+@require_roles(Profile.ROLE_ADMIN)
+def manage(request):
+    site_form = SiteForm(prefix="site")
+    equipment_form = EquipmentForm(prefix="equipment")
+    item_form = ChecklistItemForm(prefix="item")
+    action = request.POST.get("action")
+
+    if request.method == "POST":
+        if action == "site":
+            site_form = SiteForm(request.POST, prefix="site")
+            if site_form.is_valid():
+                site = site_form.save()
+                messages.success(request, f"Added site {site.name}.")
+                return redirect("manage")
+        elif action == "equipment":
+            equipment_form = EquipmentForm(request.POST, prefix="equipment")
+            if equipment_form.is_valid():
+                machine = equipment_form.save()
+                messages.success(request, f"Added {machine.code}.")
+                return redirect("manage")
+        elif action == "item":
+            item_form = ChecklistItemForm(request.POST, prefix="item")
+            if item_form.is_valid():
+                item = item_form.save(commit=False)
+                template = default_template()
+                item.template = template
+                last = template.items.order_by("-order").first()
+                item.order = (last.order + 1) if last else 1
+                item.save()
+                messages.success(request, "Checklist item added.")
+                return redirect("manage")
+
+    template = default_template()
+    return render(
+        request,
+        "monitoring/manage.html",
+        {
+            "site_form": site_form,
+            "equipment_form": equipment_form,
+            "item_form": item_form,
+            "template": template,
+            "items": template.items.all(),
+            "sites": Site.objects.all(),
+            "equipment": Equipment.objects.select_related("site"),
+        },
+    )

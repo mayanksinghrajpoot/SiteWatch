@@ -1,0 +1,46 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Manage · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Manage</h1>
+</header>
+
+<section class="panel">
+  <header class="panel-head"><h2>New site</h2></header>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="site">
+    {{ site_form.as_p }}
+    <button class="btn" type="submit">Add site</button>
+  </form>
+</section>
+
+<section class="panel">
+  <header class="panel-head"><h2>New machine</h2></header>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="equipment">
+    {{ equipment_form.as_p }}
+    <button class="btn" type="submit">Add machine</button>
+  </form>
+</section>
+
+<section class="panel">
+  <header class="panel-head"><h2>Checklist item</h2></header>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="item">
+    {{ item_form.as_p }}
+    <button class="btn" type="submit">Add item</button>
+  </form>
+  <ul class="plain-list">
+    {% for item in items %}
+      <li>{{ item.text }}{% if item.is_critical %} <span class="tag">Critical</span>{% endif %}</li>
+    {% empty %}
+      <li>No items yet.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

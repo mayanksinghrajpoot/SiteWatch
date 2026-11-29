@@ -1,0 +1,40 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Inspection · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'equipment_detail' inspection.equipment.pk %}">{{ inspection.equipment.code }}</a></p>
+  <h1>{{ inspection.equipment.name }}</h1>
+  <p><span class="pill pill-{{ inspection.overall_result }}">{{ inspection.get_overall_result_display }}</span></p>
+  <p class="meta">
+    {{ inspection.equipment.site.name }} ·
+    {{ inspection.inspector.get_full_name|default:inspection.inspector.username }} ·
+    {{ inspection.submitted_at|date:"M j, Y H:i" }}
+  </p>
+  {% if inspection.notes %}<p>{{ inspection.notes }}</p>{% endif %}
+</header>
+
+<section class="panel">
+  <header class="panel-head"><h2>Checklist</h2></header>
+  <div class="stack">
+    {% for result in results %}
+      <article class="row-card">
+        <span class="pill pill-{{ result.result }}">{{ result.get_result_display }}</span>
+        <strong>{{ result.item.text }}</strong>
+        {% if result.item.is_critical %}<span class="tag">Critical</span>{% endif %}
+        {% if result.note %}<span class="meta">{{ result.note }}</span>{% endif %}
+      </article>
+    {% endfor %}
+  </div>
+</section>
+
+{% if photos %}
+  <section class="panel">
+    <header class="panel-head"><h2>Photo</h2></header>
+    {% for photo in photos %}
+      <img class="evidence" src="{{ photo.image.url }}" alt="Photo attached to this inspection">
+    {% endfor %}
+  </section>
+{% endif %}
+{% endblock %}

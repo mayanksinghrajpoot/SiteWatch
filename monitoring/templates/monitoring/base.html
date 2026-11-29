@@ -1,0 +1,65 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sitewatch{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'monitoring/css/app.css' %}?v=6">
+</head>
+<body class="{% block body_class %}app{% endblock %}">
+  <div class="liquid" aria-hidden="true"></div>
+  {% block topbar %}
+  <header class="topbar">
+    <a class="brand" href="{% url 'dashboard' %}">Sitewatch</a>
+    <div class="top-actions">
+      {% if role == "admin" %}
+        <a class="text-btn" href="{% url 'manage' %}">Manage</a>
+      {% endif %}
+      <span class="role-pill">{{ role }}</span>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button class="text-btn" type="submit">Log out</button>
+      </form>
+    </div>
+  </header>
+  {% endblock %}
+
+  <main class="page">
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li class="message message-{{ message.tags }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block tabbar %}
+  <nav class="tabbar" aria-label="Primary">
+    <a class="tab {% if request.resolver_match.url_name == 'dashboard' %}is-active{% endif %}" href="{% url 'dashboard' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>
+      Dashboard
+    </a>
+    <a class="tab {% if request.resolver_match.url_name == 'inspect_new' %}is-active{% endif %}" href="{% url 'inspect_new' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h3v14H5V6h3zm1.2 8.2 1.8 1.8 3.8-4"/></svg>
+      Inspect
+    </a>
+    <a class="tab {% if request.resolver_match.url_name == 'alert_list' %}is-active{% endif %}" href="{% url 'alert_list' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19h18.4zM11 10h2v5h-2zm0 6h2v2h-2z"/></svg>
+      Alerts
+      {% if open_alert_count %}<span class="badge" data-nav-alerts>{{ open_alert_count }}</span>{% else %}<span class="badge is-hidden" data-nav-alerts></span>{% endif %}
+    </a>
+    <a class="tab {% if request.resolver_match.url_name == 'site_list' or request.resolver_match.url_name == 'site_detail' or request.resolver_match.url_name == 'equipment_detail' %}is-active{% endif %}" href="{% url 'site_list' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11h-6v-6H10v6z"/></svg>
+      Sites
+    </a>
+  </nav>
+  {% endblock %}
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

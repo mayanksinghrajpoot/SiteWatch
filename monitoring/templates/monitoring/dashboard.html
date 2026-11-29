@@ -1,0 +1,74 @@
+{% extends "monitoring/base.html" %}
+{% load static %}
+
+{% block title %}Dashboard · Sitewatch{% endblock %}
+
+{% block content %}
+<section class="live-head" data-live data-live-url="{% url 'live_status' %}">
+  <div>
+    <p class="eyebrow">{{ role_label }}</p>
+    <h1>Hello, {{ user.first_name|default:user.username }}</h1>
+  </div>
+  <p class="live-pill" data-live-pill><span class="dot"></span> Live</p>
+</section>
+
+<section class="stats" aria-label="Machine status">
+  <article class="stat stat-operational">
+    <span>Operational</span>
+    <strong data-count="operational">{{ live.counts.operational }}</strong>
+  </article>
+  <article class="stat stat-warning">
+    <span>Warning</span>
+    <strong data-count="warning">{{ live.counts.warning }}</strong>
+  </article>
+  <article class="stat stat-critical">
+    <span>Critical</span>
+    <strong data-count="critical">{{ live.counts.critical }}</strong>
+  </article>
+  <article class="stat stat-offline">
+    <span>Offline</span>
+    <strong data-count="offline">{{ live.counts.offline }}</strong>
+  </article>
+</section>
+
+<section class="panel">
+  <header class="panel-head">
+    <h2>Open alerts</h2>
+    <a href="{% url 'alert_list' %}">See all <span data-open-alerts>{{ live.open_alerts }}</span></a>
+  </header>
+  <div class="stack" data-alert-list>
+    {% for alert in live.alerts %}
+      <a class="row-card" href="{{ alert.href }}">
+        <span class="pill pill-{{ alert.severity }}">{{ alert.severity_label }}</span>
+        <strong>{{ alert.message }}</strong>
+        <span class="meta">{{ alert.code }} · {{ alert.when }}</span>
+      </a>
+    {% empty %}
+      <p class="empty">No open alerts.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <header class="panel-head">
+    <h2>Latest inspections</h2>
+    <a href="{% url 'inspect_new' %}">New check</a>
+  </header>
+  <div class="stack" data-inspection-list>
+    {% for inspection in live.inspections %}
+      <a class="row-card" href="{{ inspection.href }}">
+        <span class="pill pill-{{ inspection.result }}">{{ inspection.result_label }}</span>
+        <strong>{{ inspection.equipment }}</strong>
+        <span class="meta">{{ inspection.site }} · {{ inspection.inspector }} · {{ inspection.when }}</span>
+      </a>
+    {% empty %}
+      <p class="empty">No inspections yet.</p>
+    {% endfor %}
+  </div>
+  <p class="updated" data-updated>Updated {{ live.updated_at }}</p>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'monitoring/js/live.js' %}"></script>
+{% endblock %}

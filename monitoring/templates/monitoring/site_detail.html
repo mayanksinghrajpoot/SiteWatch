@@ -1,0 +1,22 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}{{ site.name }} · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'site_list' %}">Sites</a></p>
+  <h1>{{ site.name }}</h1>
+  <p>{{ site.address }}</p>
+</header>
+<div class="stack">
+  {% for machine in equipment %}
+    <a class="row-card" href="{% url 'equipment_detail' machine.pk %}">
+      <span class="pill pill-{{ machine.status }}">{{ machine.get_status_display }}</span>
+      <strong>{{ machine.name }}</strong>
+      <span class="meta code">{{ machine.code }}</span>
+    </a>
+  {% empty %}
+    <p class="empty">No machines at this site yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

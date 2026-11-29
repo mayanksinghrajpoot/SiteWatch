@@ -1,0 +1,35 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}{{ equipment.code }} · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'site_detail' equipment.site.pk %}">{{ equipment.site.name }}</a></p>
+  <h1>{{ equipment.name }}</h1>
+  <p class="code">{{ equipment.code }}</p>
+  <p><span class="pill pill-{{ equipment.status }}">{{ equipment.get_status_display }}</span></p>
+  <p class="meta">
+    {% if equipment.last_inspected_at %}
+      Last inspected {{ equipment.last_inspected_at|date:"M j, H:i" }}
+    {% else %}
+      Not inspected yet
+    {% endif %}
+  </p>
+  <a class="btn" href="{% url 'inspect_new' %}?equipment={{ equipment.pk }}">Inspect this machine</a>
+</header>
+
+<section class="panel">
+  <header class="panel-head"><h2>Recent inspections</h2></header>
+  <div class="stack">
+    {% for inspection in inspections %}
+      <a class="row-card" href="{% url 'inspection_detail' inspection.pk %}">
+        <span class="pill pill-{{ inspection.overall_result }}">{{ inspection.get_overall_result_display }}</span>
+        <strong>{{ inspection.inspector.get_full_name|default:inspection.inspector.username }}</strong>
+        <span class="meta">{{ inspection.submitted_at|date:"M j, H:i" }}</span>
+      </a>
+    {% empty %}
+      <p class="empty">No inspections recorded for this machine.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}New inspection · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>New inspection</h1>
+</header>
+
+{% if errors %}
+  <ul class="messages">
+    {% for error in errors %}
+      <li class="message message-error">{{ error }}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="stack">
+  {% csrf_token %}
+  <label>
+    Machine
+    <select class="field" name="equipment" required>
+      <option value="">Choose a machine</option>
+      {% regroup equipment_list by site as site_groups %}
+      {% for group in site_groups %}
+        <optgroup label="{{ group.grouper }}">
+          {% for machine in group.list %}
+            <option value="{{ machine.pk }}" {% if selected.pk == machine.pk %}selected{% endif %}>
+              {{ machine.code }} · {{ machine.name }}
+            </option>
+          {% endfor %}
+        </optgroup>
+      {% endfor %}
+    </select>
+  </label>
+
+  {% for item in items %}
+    <article class="check">
+      <header>
+        <h2>{{ item.text }}</h2>
+        {% if item.is_critical %}<span class="tag">Critical</span>{% endif %}
+      </header>
+      <div class="segment" role="radiogroup" aria-label="{{ item.text }}">
+        <label class="segment-opt">
+          <input type="radio" name="result_{{ item.id }}" value="pass" {% if item.posted_result == "pass" %}checked{% endif %} required>
+          <span>Pass</span>
+        </label>
+        <label class="segment-opt">
+          <input type="radio" name="result_{{ item.id }}" value="fail" {% if item.posted_result == "fail" %}checked{% endif %}>
+          <span>Fail</span>
+        </label>
+        <label class="segment-opt">
+          <input type="radio" name="result_{{ item.id }}" value="na" {% if item.posted_result == "na" %}checked{% endif %}>
+          <span>N/A</span>
+        </label>
+      </div>
+      <input class="field" name="note_{{ item.id }}" maxlength="255" placeholder="Note" value="{{ item.posted_note }}">
+    </article>
+  {% empty %}
+    <p class="empty">No checklist items yet.</p>
+  {% endfor %}
+
+  <label>
+    Round notes
+    <textarea class="field" name="notes" rows="3" placeholder="Notes">{{ notes }}</textarea>
+  </label>
+  <label>
+    Photo evidence
+    <input class="field file" type="file" name="photo" accept="image/*" capture="environment">
+  </label>
+  <button class="btn" type="submit" {% if not items %}disabled{% endif %}>Submit inspection</button>
+</form>
+{% endblock %}
