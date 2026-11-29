@@ -76,6 +76,7 @@ ASGI_APPLICATION = "config.asgi.application"
 # the same login data without that query. Role and site access still come
 # from the database.
 SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
+AUTHENTICATION_BACKENDS = ["monitoring.auth.SitewatchBackend"]
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 RUNNING_TESTS = "test" in sys.argv

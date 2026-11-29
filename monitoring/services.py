@@ -7,7 +7,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from .notifications import notify_critical_alert
-from .queries import run_together
+from .queries import bump_alert_counts, run_together
 from .models import (
     Alert,
     ChecklistTemplate,
@@ -262,6 +262,7 @@ def resolve_open_alerts(equipment, inspection):
         resolved_by_id=inspection.inspector_id,
         resolved_inspection_id=inspection.pk,
     )
+    bump_alert_counts()
     CorrectiveAction.objects.filter(alert_id__in=open_ids, closed_at__isnull=True).update(
         closed_at=inspection.submitted_at,
         closed_by_id=inspection.inspector_id,
