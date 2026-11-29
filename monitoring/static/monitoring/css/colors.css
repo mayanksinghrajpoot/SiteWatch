@@ -1,0 +1,56 @@
+/* Sitewatch color tokens. Components in app.css use these names only. */
+
+:root {
+  --ink: #1c2430;
+  --muted: #5e6a78;
+  --paper: #efe6d6;
+  --card: #fffdf8;
+  --line: #e3d5c0;
+  --line-strong: #d4d4d8;
+  --field-line: #e4e4e7;
+  --field: #ffffff;
+  --white: #ffffff;
+
+  --amber: #d86a12;
+  --amber-deep: #a84e09;
+  --amber-soft: #fff1dc;
+  --amber-line: #efc08a;
+  --amber-glow: rgba(216, 106, 18, 0.35);
+  --tag-bg: #fff4e8;
+
+  --navy: #1c2430;
+  --green: #1f7a4d;
+  --green-deep: #145c38;
+  --green-soft: #e5f4ec;
+  --green-message: #e7f6ee;
+  --red: #b4332a;
+  --red-soft: #fde8e4;
+  --slate: #5c6b7a;
+  --slate-soft: #eef1f4;
+
+  --canvas: #d4d4d8;
+  --canvas-top: #f4f4f5;
+  --canvas-bottom: #a1a1aa;
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.9);
+  --glass-edge: rgba(255, 255, 255, 0.8);
+  --shadow: 0 10px 30px rgba(48, 32, 8, 0.08);
+  --shadow-card: 0 12px 32px rgba(24, 24, 27, 0.14);
+  --shadow-lift: 0 18px 40px rgba(24, 24, 27, 0.16);
+  --radius: 18px;
+
+  --live-bg: rgba(18, 50, 38, 0.55);
+  --live-ink: #d9ffe9;
+  --live-dot: #3ddc84;
+  --down-bg: #3d2a22;
+  --down-ink: #ffd7bf;
+  --down-dot: #ffb088;
+
+  --focus: rgba(216, 106, 18, 0.35);
+  --btn-top: rgba(255, 176, 92, 0.95);
+  --btn-mid: rgba(216, 106, 18, 0.92);
+  --btn-bottom: rgba(168, 78, 9, 0.94);
+  --glass-active: rgba(255, 255, 255, 0.46);
+  color-scheme: light;
+}
