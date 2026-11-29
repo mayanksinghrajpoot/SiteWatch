@@ -19,15 +19,17 @@ Open http://127.0.0.1:8000/
 
 ## Demo logins
 
-These accounts are for a local demo only. `seed_demo` resets their passwords, so do not run it on a live database.
+These three accounts are loaded on the Neon database for this folder. `seed_demo` resets their passwords, so do not run it again unless you mean to.
 
 Password for each account: `demo1234`
 
-| Username | Role | What they can do |
-| --- | --- | --- |
-| inspector | Inspector | Run checks and upload a photo |
-| supervisor | Supervisor | Watch the live dashboard and acknowledge alerts |
-| admin | Admin | Add sites, machines, and checklist items, plus Django admin |
+| Username | Password | Role | Name | What they can do |
+| --- | --- | --- | --- | --- |
+| inspector | demo1234 | Inspector | Meera | Run checks and upload a photo |
+| supervisor | demo1234 | Supervisor | Ravi | Watch the live dashboard and acknowledge alerts |
+| admin | demo1234 | Admin | Asha | Add sites, machines, and checklist items, plus Django admin |
+
+Demo data on Neon: North Plant (boiler B-12, conveyor C-4, air handler AHU-2) and Riverside Depot (forklift FL-9, pump P-3). Pump P-3 has one open critical alert. The forklift uses its own checklist. Sign in at http://127.0.0.1:8000/
 
 ## What to try
 

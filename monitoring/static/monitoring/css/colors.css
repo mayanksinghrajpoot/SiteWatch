@@ -8,7 +8,7 @@
   --line: #e3d5c0;
   --line-strong: #d4d4d8;
   --field-line: #e4e4e7;
-  --field: #ffffff;
+  --field: rgba(255, 255, 255, 0.72);
   --white: #ffffff;
 
   --amber: #d86a12;
@@ -28,13 +28,14 @@
   --slate: #5c6b7a;
   --slate-soft: #eef1f4;
 
-  --canvas: #d4d4d8;
-  --canvas-top: #f4f4f5;
-  --canvas-bottom: #a1a1aa;
-  --glass: rgba(255, 255, 255, 0.78);
-  --glass-strong: rgba(255, 255, 255, 0.72);
-  --glass-border: rgba(255, 255, 255, 0.9);
-  --glass-edge: rgba(255, 255, 255, 0.8);
+  --canvas: #e7eef8;
+  --canvas-top: #f7f4ef;
+  --canvas-bottom: #d5e4f7;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.55);
+  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --shadow: 0 10px 30px rgba(48, 32, 8, 0.08);
   --shadow-card: 0 12px 32px rgba(24, 24, 27, 0.14);
   --shadow-lift: 0 18px 40px rgba(24, 24, 27, 0.16);
