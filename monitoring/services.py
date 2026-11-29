@@ -4,6 +4,7 @@ from django.utils import timezone
 from .models import (
     Alert,
     ChecklistTemplate,
+    CorrectiveAction,
     Equipment,
     Inspection,
     InspectionPhoto,
@@ -117,11 +118,41 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
 
 
 def resolve_open_alerts(equipment, inspection):
-    Alert.objects.unresolved().filter(equipment=equipment).update(
+    open_ids = list(
+        Alert.objects.unresolved().filter(equipment=equipment).values_list("pk", flat=True)
+    )
+    if not open_ids:
+        return
+    Alert.objects.filter(pk__in=open_ids).update(
         resolved_at=inspection.submitted_at,
         resolved_by_id=inspection.inspector_id,
         resolved_inspection_id=inspection.pk,
     )
+    CorrectiveAction.objects.filter(alert_id__in=open_ids, closed_at__isnull=True).update(
+        closed_at=inspection.submitted_at,
+        closed_by_id=inspection.inspector_id,
+    )
+
+
+def assign_corrective_action(*, alert, assignee, due_on):
+    action, _created = CorrectiveAction.objects.update_or_create(
+        alert=alert,
+        defaults={"assignee": assignee, "due_on": due_on},
+    )
+    return action
+
+
+def close_corrective_action(*, alert, user, fix_note, photo):
+    action = alert.action
+    action.fix_note = fix_note
+    action.photo = photo
+    action.closed_at = timezone.now()
+    action.closed_by = user
+    action.save()
+    alert.resolved_at = action.closed_at
+    alert.resolved_by = user
+    alert.save(update_fields=["resolved_at", "resolved_by"])
+    return action
 
 
 def status_from_latest_inspection(equipment):

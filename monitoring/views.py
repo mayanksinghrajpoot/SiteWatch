@@ -11,11 +11,19 @@ from django.utils import timezone
 from django.utils.formats import date_format
 from django.views.decorators.http import require_POST
 
-from .forms import ChecklistItemForm, ChecklistTemplateForm, EquipmentForm, SiteAccessForm, SiteForm
+from .forms import (
+    AssignActionForm,
+    ChecklistItemForm,
+    ChecklistTemplateForm,
+    EquipmentForm,
+    SiteAccessForm,
+    SiteForm,
+)
 from .models import (
     Alert,
     ChecklistItem,
     ChecklistTemplate,
+    CorrectiveAction,
     Equipment,
     Inspection,
     InspectionResult,
@@ -26,6 +34,8 @@ from .roles import assigned_site_ids, get_role, require_roles
 from .services import (
     active_equipment,
     default_template,
+    assign_corrective_action,
+    close_corrective_action,
     move_checklist_item,
     record_inspection,
     status_from_latest_inspection,
@@ -52,6 +62,27 @@ def stamp(dt):
     return date_format(timezone.localtime(dt), "M j, H:i")
 
 
+def corrective_for(alert):
+    try:
+        return alert.action
+    except CorrectiveAction.DoesNotExist:
+        return None
+
+
+def resolution_label(alert):
+    if alert.resolved_at is None:
+        return ""
+    when = stamp(alert.resolved_at)
+    if alert.resolved_inspection_id:
+        return f"Resolved {when} by a passing round"
+    action = corrective_for(alert)
+    if action is not None and action.closed_by_id:
+        return f"Closed {when} by {action.closed_by.username}"
+    if alert.resolved_by_id:
+        return f"Resolved {when} by {alert.resolved_by.username}"
+    return f"Resolved {when}"
+
+
 def alert_payload(alert):
     return {
         "id": alert.id,
@@ -63,9 +94,8 @@ def alert_payload(alert):
         "when": stamp(alert.created_at),
         "seen": alert.acknowledged_at is not None,
         "resolved": alert.resolved_at is not None,
-        "resolved_label": (
-            f"Resolved {stamp(alert.resolved_at)} by a passing round" if alert.resolved_at else ""
-        ),
+        "resolved_label": resolution_label(alert),
+        "action_url": f"/alerts/{alert.pk}/",
         "seen_label": (
             f"Seen by {alert.acknowledged_by.username} · {stamp(alert.acknowledged_at)}"
             if alert.acknowledged_at and alert.acknowledged_by_id
@@ -95,7 +125,7 @@ def live_payload(user):
     alerts = (
         Alert.objects.unresolved()
         .filter(equipment__site_id__in=site_ids)
-        .select_related("equipment", "inspection", "acknowledged_by")[:5]
+        .select_related("equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by")[:5]
     )
     inspections = Inspection.objects.filter(equipment__site_id__in=site_ids).select_related(
         "equipment", "equipment__site", "inspector"
@@ -135,7 +165,7 @@ def dashboard(request):
 def alerts_live_payload(request):
     site_ids = assigned_site_ids(request.user)
     alerts = Alert.objects.filter(equipment__site_id__in=site_ids).select_related(
-        "equipment", "inspection", "acknowledged_by"
+        "equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by"
     )
     if (request.GET.get("state") or "open") != "all":
         alerts = alerts.unresolved()
@@ -309,10 +339,103 @@ def inspection_list(request):
     )
 
 
+def _scoped_alert(request, pk):
+    return get_object_or_404(
+        Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
+            "equipment",
+            "equipment__site",
+            "inspection",
+            "acknowledged_by",
+            "resolved_by",
+            "action",
+            "action__assignee",
+            "action__closed_by",
+        ),
+        pk=pk,
+    )
+
+
+def _can_supervise(user):
+    return get_role(user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}
+
+
+def _render_alert(request, alert, errors=None, fix_note=""):
+    action = corrective_for(alert)
+    return render(
+        request,
+        "monitoring/alert_detail.html",
+        {
+            "alert": alert,
+            "action": action,
+            "assign_form": AssignActionForm(),
+            "can_assign": _can_supervise(request.user) and alert.resolved_at is None,
+            "can_close": (
+                action is not None
+                and action.closed_at is None
+                and alert.resolved_at is None
+                and (action.assignee_id == request.user.id or _can_supervise(request.user))
+            ),
+            "errors": errors or [],
+            "fix_note": fix_note,
+        },
+    )
+
+
+@login_required
+def alert_detail(request, pk):
+    return _render_alert(request, _scoped_alert(request, pk))
+
+
+@login_required
+@require_POST
+def assign_alert(request, pk):
+    alert = _scoped_alert(request, pk)
+    if not _can_supervise(request.user) or alert.resolved_at is not None:
+        messages.error(request, "Only a supervisor or admin can assign an open alert.")
+        return redirect("alert_detail", pk=alert.pk)
+    form = AssignActionForm(request.POST)
+    if not form.is_valid():
+        return _render_alert(request, alert, errors=["Choose a person and a due date."])
+    assign_corrective_action(
+        alert=alert,
+        assignee=form.cleaned_data["assignee"],
+        due_on=form.cleaned_data["due_on"],
+    )
+    messages.success(request, "Corrective action assigned.")
+    return redirect("alert_detail", pk=alert.pk)
+
+
+@login_required
+@require_POST
+def close_alert(request, pk):
+    alert = _scoped_alert(request, pk)
+    action = corrective_for(alert)
+    allowed = (
+        action is not None
+        and action.closed_at is None
+        and alert.resolved_at is None
+        and (action.assignee_id == request.user.id or _can_supervise(request.user))
+    )
+    if not allowed:
+        messages.error(request, "This alert is not waiting on a corrective action you can close.")
+        return redirect("alert_detail", pk=alert.pk)
+    note = request.POST.get("fix_note", "").strip()
+    upload = request.FILES.get("photo")
+    if not note or upload is None:
+        return _render_alert(request, alert, errors=["A close-out needs a note and a photo."], fix_note=note)
+    try:
+        photo = ImageField().clean(upload)
+    except ValidationError:
+        return _render_alert(request, alert, errors=["Attach an image file for the close-out photo."], fix_note=note)
+    close_corrective_action(alert=alert, user=request.user, fix_note=note, photo=photo)
+    messages.success(request, "Corrective action closed. The machine status is unchanged until a passing round.")
+    return redirect("alert_detail", pk=alert.pk)
+
+
 @login_required
 def alert_list(request):
     alerts = Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
-        "equipment", "inspection", "acknowledged_by"
+        "equipment", "inspection", "acknowledged_by", "resolved_by", "action", "action__closed_by"
     )
     state = request.GET.get("state") or "open"
     if state != "all":

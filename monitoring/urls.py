@@ -13,6 +13,9 @@ urlpatterns = [
     path("inspections/", views.inspection_list, name="inspection_list"),
     path("inspections/<int:pk>/", views.inspection_detail, name="inspection_detail"),
     path("alerts/", views.alert_list, name="alert_list"),
+    path("alerts/<int:pk>/", views.alert_detail, name="alert_detail"),
+    path("alerts/<int:pk>/assign/", views.assign_alert, name="assign_alert"),
+    path("alerts/<int:pk>/close/", views.close_alert, name="close_alert"),
     path("alerts/<int:pk>/acknowledge/", views.acknowledge_alert, name="acknowledge_alert"),
     path("manage/", views.manage, name="manage"),
 ]

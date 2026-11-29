@@ -1,0 +1,65 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Alert · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'alert_list' %}">Alerts</a></p>
+  <h1>{{ alert.equipment.name }}</h1>
+  <p><span class="pill pill-{{ alert.severity }}">{{ alert.get_severity_display }}</span></p>
+  <p>{{ alert.message }}</p>
+  <p class="meta">{{ alert.equipment.code }} · {{ alert.created_at|date:"M j, H:i" }}</p>
+  {% if alert.resolved_inspection_id %}
+    <p class="meta">Resolved {{ alert.resolved_at|date:"M j, H:i" }} by a passing round.</p>
+  {% elif alert.resolved_at %}
+    <p class="meta">Closed {{ alert.resolved_at|date:"M j, H:i" }}{% if alert.resolved_by %} by {{ alert.resolved_by.username }}{% endif %}.</p>
+  {% endif %}
+</header>
+
+{% if errors %}
+  <ul class="messages">
+    {% for error in errors %}
+      <li class="message message-error">{{ error }}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+
+<section class="panel">
+  <header class="panel-head"><h2>Corrective action</h2></header>
+  {% if action %}
+    <p><strong>{{ action.assignee.get_full_name|default:action.assignee.username }}</strong></p>
+    <p class="meta">Due {{ action.due_on|date:"M j, Y" }}</p>
+    {% if action.fix_note %}<p>{{ action.fix_note }}</p>{% endif %}
+    {% if action.photo %}
+      <img class="evidence" src="{{ action.photo.url }}" alt="Close-out photo">
+    {% endif %}
+  {% else %}
+    <p class="empty">Nobody owns this alert yet. A passing round can still clear it.</p>
+  {% endif %}
+
+  {% if can_assign %}
+    <form method="post" action="{% url 'assign_alert' alert.pk %}" class="stack">
+      {% csrf_token %}
+      {{ assign_form.as_p }}
+      <button class="btn" type="submit">{% if action %}Update assignment{% else %}Assign{% endif %}</button>
+    </form>
+  {% endif %}
+
+  {% if can_close %}
+    <form method="post" action="{% url 'close_alert' alert.pk %}" enctype="multipart/form-data" class="stack">
+      {% csrf_token %}
+      <label>
+        Fix note
+        <textarea class="field" name="fix_note" rows="3" required>{{ fix_note }}</textarea>
+      </label>
+      <label>
+        Close-out photo
+        <input class="field file" type="file" name="photo" accept="image/*" capture="environment" required>
+      </label>
+      <button class="btn" type="submit">Close with this fix</button>
+    </form>
+  {% endif %}
+</section>
+
+<p class="meta">Closing the action resolves the alert. It does not change the machine status. A later passing round does that.</p>
+{% endblock %}

@@ -72,6 +72,13 @@
     link.href = item.href;
     link.textContent = item.link_label;
     article.append(badge, strong, meta, link);
+    if (item.action_url) {
+      const work = document.createElement("a");
+      work.className = "inline-link";
+      work.href = item.action_url;
+      work.textContent = "Corrective action";
+      article.append(work);
+    }
     const note = document.createElement("span");
     note.className = "meta";
     if (item.resolved) {

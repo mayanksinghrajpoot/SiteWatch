@@ -50,6 +50,19 @@ class SiteAccessForm(forms.Form):
         )
 
 
+class AssignActionForm(forms.Form):
+    assignee = forms.ModelChoiceField(queryset=User.objects.filter(is_active=True).order_by("username"))
+    due_on = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["assignee"].widget.attrs["class"] = "field"
+        self.fields["due_on"].widget.attrs["class"] = "field"
+        self.fields["assignee"].label_from_instance = lambda user: (
+            user.get_full_name() or user.username
+        )
+
+
 class ChecklistItemForm(StyledModelForm):
     class Meta:
         model = ChecklistItem

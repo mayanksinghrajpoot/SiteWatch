@@ -213,3 +213,24 @@ class Alert(models.Model):
     @property
     def is_open(self):
         return self.resolved_at is None
+
+
+class CorrectiveAction(models.Model):
+    alert = models.OneToOneField(Alert, related_name="action", on_delete=models.CASCADE)
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="assigned_actions", on_delete=models.PROTECT
+    )
+    due_on = models.DateField()
+    fix_note = models.TextField(blank=True)
+    photo = models.ImageField(upload_to="corrective/%Y/%m/", blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="closed_actions",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+
+    def __str__(self):
+        return f"Fix for {self.alert_id} due {self.due_on}"

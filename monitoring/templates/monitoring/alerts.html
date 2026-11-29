@@ -24,8 +24,17 @@
       {% else %}
         <a class="inline-link" href="{% url 'equipment_detail' alert.equipment_id %}">View machine</a>
       {% endif %}
+      <a class="inline-link" href="{% url 'alert_detail' alert.pk %}">Corrective action</a>
       {% if alert.resolved_at %}
-        <span class="meta">Resolved {{ alert.resolved_at|date:"M j, H:i" }} by a passing round</span>
+        <span class="meta">
+          {% if alert.resolved_inspection_id %}
+            Resolved {{ alert.resolved_at|date:"M j, H:i" }} by a passing round
+          {% elif alert.action.closed_by %}
+            Closed {{ alert.resolved_at|date:"M j, H:i" }} by {{ alert.action.closed_by.username }}
+          {% else %}
+            Resolved {{ alert.resolved_at|date:"M j, H:i" }}
+          {% endif %}
+        </span>
       {% elif alert.acknowledged_at %}
         <span class="meta">Seen by {{ alert.acknowledged_by.username }} · {{ alert.acknowledged_at|date:"M j, H:i" }}</span>
       {% elif can_ack %}

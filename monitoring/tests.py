@@ -5,7 +5,16 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from PIL import Image
 
-from monitoring.models import Alert, ChecklistItem, ChecklistTemplate, Equipment, Inspection, Profile, Site
+from monitoring.models import (
+    Alert,
+    ChecklistItem,
+    ChecklistTemplate,
+    CorrectiveAction,
+    Equipment,
+    Inspection,
+    Profile,
+    Site,
+)
 from monitoring.services import record_inspection
 
 
@@ -298,6 +307,82 @@ class InspectionFlowTests(TestCase):
         self.client.login(username="admin", password="demo1234")
         self.assertContains(self.client.get("/sites/"), "Riverside Depot")
         self.assertEqual(self.client.get("/api/live-status/").json()["counts"]["critical"], 1)
+
+
+class CorrectiveActionTests(InspectionFlowTests):
+    def _open_alert(self):
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photos=[tiny_png()],
+        )
+        return Alert.objects.get()
+
+    def test_owner_closes_with_a_note_and_photo_without_changing_status(self):
+        alert = self._open_alert()
+        self.client.login(username="inspector", password="demo1234")
+        denied = self.client.post(
+            f"/alerts/{alert.pk}/assign/",
+            {"assignee": self.inspector.pk, "due_on": "2026-12-01"},
+        )
+        self.assertRedirects(denied, f"/alerts/{alert.pk}/")
+        self.assertFalse(CorrectiveAction.objects.filter(alert=alert).exists())
+
+        self.client.login(username="supervisor", password="demo1234")
+        assigned = self.client.post(
+            f"/alerts/{alert.pk}/assign/",
+            {"assignee": self.inspector.pk, "due_on": "2026-12-01"},
+        )
+        self.assertRedirects(assigned, f"/alerts/{alert.pk}/")
+        missing = self.client.post(f"/alerts/{alert.pk}/close/", {"fix_note": "Tightened the flange"})
+        self.assertContains(missing, "A close-out needs a note and a photo.")
+        closed = self.client.post(
+            f"/alerts/{alert.pk}/close/",
+            {"fix_note": "Tightened the flange", "photo": tiny_png()},
+        )
+        self.assertRedirects(closed, f"/alerts/{alert.pk}/")
+        alert.refresh_from_db()
+        self.machine.refresh_from_db()
+        self.assertIsNotNone(alert.resolved_at)
+        self.assertIsNone(alert.resolved_inspection_id)
+        self.assertIsNone(alert.acknowledged_at)
+        self.assertEqual(alert.resolved_by, self.supervisor)
+        self.assertEqual(alert.action.assignee, self.inspector)
+        self.assertTrue(alert.action.photo)
+        self.assertEqual(self.machine.status, Equipment.STATUS_CRITICAL)
+        self.assertFalse(Alert.objects.unresolved().filter(pk=alert.pk).exists())
+
+    def test_passing_round_closes_an_assigned_action_without_acknowledgement(self):
+        alert = self._open_alert()
+        self.client.login(username="supervisor", password="demo1234")
+        self.client.post(
+            f"/alerts/{alert.pk}/assign/",
+            {"assignee": self.inspector.pk, "due_on": "2026-12-01"},
+        )
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "pass", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photos=None,
+        )
+        alert.refresh_from_db()
+        action = CorrectiveAction.objects.get(alert=alert)
+        self.assertIsNotNone(alert.resolved_at)
+        self.assertEqual(alert.resolved_inspection.overall_result, Inspection.RESULT_PASS)
+        self.assertIsNone(alert.acknowledged_at)
+        self.assertIsNotNone(action.closed_at)
+        self.assertEqual(action.closed_by, self.inspector)
 
 
 class ManageEditTests(TestCase):

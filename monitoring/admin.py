@@ -4,6 +4,7 @@ from .models import (
     Alert,
     ChecklistItem,
     ChecklistTemplate,
+    CorrectiveAction,
     Equipment,
     Inspection,
     InspectionPhoto,
@@ -64,3 +65,8 @@ class InspectionAdmin(admin.ModelAdmin):
 class AlertAdmin(admin.ModelAdmin):
     list_display = ("message", "severity", "equipment", "created_at", "acknowledged_at", "resolved_at")
     list_filter = ("severity",)
+
+
+@admin.register(CorrectiveAction)
+class CorrectiveActionAdmin(admin.ModelAdmin):
+    list_display = ("alert", "assignee", "due_on", "closed_at")
