@@ -51,6 +51,35 @@ def stamp(dt):
     return date_format(timezone.localtime(dt), "M j, H:i")
 
 
+def alert_payload(alert):
+    return {
+        "id": alert.id,
+        "message": alert.message,
+        "severity": alert.severity,
+        "severity_label": alert.get_severity_display(),
+        "equipment": alert.equipment.name,
+        "code": alert.equipment.code,
+        "when": stamp(alert.created_at),
+        "seen": alert.acknowledged_at is not None,
+        "resolved": alert.resolved_at is not None,
+        "resolved_label": (
+            f"Resolved {stamp(alert.resolved_at)} by a passing round" if alert.resolved_at else ""
+        ),
+        "seen_label": (
+            f"Seen by {alert.acknowledged_by.username} · {stamp(alert.acknowledged_at)}"
+            if alert.acknowledged_at and alert.acknowledged_by_id
+            else ""
+        ),
+        "link_label": "View inspection" if alert.inspection_id else "View machine",
+        "ack_url": f"/alerts/{alert.pk}/acknowledge/",
+        "href": (
+            f"/inspections/{alert.inspection_id}/"
+            if alert.inspection_id
+            else f"/equipment/{alert.equipment_id}/"
+        ),
+    }
+
+
 def live_payload():
     counts = {
         Equipment.STATUS_OPERATIONAL: 0,
@@ -67,24 +96,7 @@ def live_payload():
     return {
         "counts": counts,
         "open_alerts": Alert.objects.unresolved().count(),
-        "alerts": [
-            {
-                "id": alert.id,
-                "message": alert.message,
-                "severity": alert.severity,
-                "severity_label": alert.get_severity_display(),
-                "equipment": alert.equipment.name,
-                "code": alert.equipment.code,
-                "when": stamp(alert.created_at),
-                "seen": alert.acknowledged_at is not None,
-                "href": (
-                    f"/inspections/{alert.inspection_id}/"
-                    if alert.inspection_id
-                    else f"/equipment/{alert.equipment_id}/"
-                ),
-            }
-            for alert in alerts
-        ],
+        "alerts": [alert_payload(alert) for alert in alerts],
         "inspections": [
             {
                 "id": inspection.id,
@@ -112,9 +124,26 @@ def dashboard(request):
     )
 
 
+def alerts_live_payload(request):
+    alerts = Alert.objects.select_related("equipment", "inspection", "acknowledged_by")
+    if (request.GET.get("state") or "open") != "all":
+        alerts = alerts.unresolved()
+    page = page_of(request, alerts)
+    return {
+        "open_alerts": Alert.objects.unresolved().count(),
+        "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
+        "alerts": [alert_payload(alert) for alert in page],
+        "updated_at": stamp(timezone.now()),
+    }
+
+
 @login_required
 def live_status(request):
-    response = JsonResponse(live_payload())
+    if request.GET.get("view") == "alerts":
+        payload = alerts_live_payload(request)
+    else:
+        payload = live_payload()
+    response = JsonResponse(payload)
     response["Cache-Control"] = "no-store"
     return response
 

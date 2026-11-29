@@ -250,6 +250,28 @@ class InspectionFlowTests(TestCase):
         self.assertContains(self.client.get("/alerts/?page=2"), "Page 2 of 2")
         self.assertContains(self.client.get("/alerts/?state=all&page=2"), "Page 2 of 2")
 
+    def test_alerts_page_reads_the_live_feed(self):
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photos=None,
+        )
+        alert = Alert.objects.get()
+        self.client.login(username="supervisor", password="demo1234")
+        page = self.client.get("/alerts/")
+        self.assertContains(page, 'data-live-view="alerts"')
+        payload = self.client.get("/api/live-status/?view=alerts").json()
+        self.assertTrue(payload["can_ack"])
+        self.assertEqual(payload["alerts"][0]["ack_url"], f"/alerts/{alert.pk}/acknowledge/")
+        self.client.login(username="inspector", password="demo1234")
+        self.assertFalse(self.client.get("/api/live-status/?view=alerts").json()["can_ack"])
+
 
 class ManageEditTests(TestCase):
     def setUp(self):

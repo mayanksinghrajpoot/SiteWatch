@@ -51,14 +51,68 @@
     });
   }
 
+  function csrfToken() {
+    const match = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  function alertArticle(item, canAck) {
+    const article = document.createElement("article");
+    article.className = "row-card" + (item.resolved ? " is-muted" : "");
+    const badge = document.createElement("span");
+    badge.className = "pill pill-" + item.severity;
+    badge.textContent = item.severity_label;
+    const strong = document.createElement("strong");
+    strong.textContent = item.message;
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = item.code + " · " + item.equipment + " · " + item.when;
+    const link = document.createElement("a");
+    link.className = "inline-link";
+    link.href = item.href;
+    link.textContent = item.link_label;
+    article.append(badge, strong, meta, link);
+    const note = document.createElement("span");
+    note.className = "meta";
+    if (item.resolved) {
+      note.textContent = item.resolved_label;
+      article.append(note);
+    } else if (item.seen) {
+      note.textContent = item.seen_label;
+      article.append(note);
+    } else if (canAck) {
+      const form = document.createElement("form");
+      form.method = "post";
+      form.action = item.ack_url;
+      const token = document.createElement("input");
+      token.type = "hidden";
+      token.name = "csrfmiddlewaretoken";
+      token.value = csrfToken();
+      const button = document.createElement("button");
+      button.className = "btn btn-quiet";
+      button.type = "submit";
+      button.textContent = "Acknowledge";
+      form.append(token, button);
+      article.append(form);
+    }
+    return article;
+  }
+
   async function tick() {
     try {
-      const response = await fetch(url, {
+      const target = new URL(url, window.location.href);
+      if (root.dataset.liveView === "alerts") {
+        const params = new URLSearchParams(window.location.search);
+        params.set("view", "alerts");
+        target.search = params.toString();
+      }
+      const response = await fetch(target, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
       if (!response.ok) throw new Error("live status failed");
       const data = await response.json();
+      if (!data.counts) data.counts = {};
       Object.keys(data.counts).forEach(function (key) {
         const node = document.querySelector('[data-count="' + key + '"]');
         if (node) node.textContent = data.counts[key];
@@ -73,7 +127,19 @@
       }
       const alerts = document.querySelector("[data-alert-list]");
       const inspections = document.querySelector("[data-inspection-list]");
-      if (alerts) {
+      if (alerts && root.dataset.liveView === "alerts") {
+        alerts.replaceChildren();
+        if (!data.alerts.length) {
+          const empty = document.createElement("p");
+          empty.className = "empty";
+          empty.textContent = "No alerts yet.";
+          alerts.append(empty);
+        } else {
+          data.alerts.forEach(function (item) {
+            alerts.append(alertArticle(item, data.can_ack));
+          });
+        }
+      } else if (alerts) {
         fill(alerts, data.alerts, "alert", "No open alerts.");
       }
       if (inspections) {
