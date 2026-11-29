@@ -195,3 +195,62 @@ class InspectionFlowTests(TestCase):
         )
         self.assertRedirects(posted, f"/inspections/{forklift.inspections.get().pk}/")
         self.assertEqual(forklift.inspections.get().template, forklift_template)
+
+
+class ManageEditTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("admin", password="demo1234")
+        self.admin.profile.role = Profile.ROLE_ADMIN
+        self.admin.profile.save()
+        self.inspector = User.objects.create_user("inspector2", password="demo1234")
+        self.template = ChecklistTemplate.objects.create(name="Standard equipment check")
+        self.site = Site.objects.create(name="North Plant", address="14 Foundry Road")
+        self.machine = Equipment.objects.create(
+            site=self.site, name="Boiler B-12", code="B-12", template=self.template
+        )
+        self.first = ChecklistItem.objects.create(
+            template=self.template, text="Guards and covers", is_critical=True, order=1
+        )
+        self.second = ChecklistItem.objects.create(
+            template=self.template, text="Labels and tags", order=2
+        )
+
+    def test_admin_can_rename_reorder_and_archive(self):
+        self.client.login(username="admin", password="demo1234")
+        renamed = self.client.post(
+            "/manage/",
+            {
+                "action": "update_site",
+                "site_id": self.site.pk,
+                f"site-{self.site.pk}-name": "North Works",
+                f"site-{self.site.pk}-address": "14 Foundry Road",
+            },
+        )
+        self.assertRedirects(renamed, "/manage/")
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.name, "North Works")
+
+        self.client.post(
+            "/manage/",
+            {"action": "move_item", "item_id": self.second.pk, "direction": "up"},
+        )
+        self.first.refresh_from_db()
+        self.second.refresh_from_db()
+        self.assertEqual(self.second.order, 1)
+        self.assertEqual(self.first.order, 2)
+
+        self.client.post("/manage/", {"action": "archive_item", "item_id": self.first.pk})
+        page = self.client.get(f"/inspect/new/?equipment={self.machine.pk}")
+        self.assertNotContains(page, "Guards and covers")
+        self.assertContains(page, "Labels and tags")
+
+        self.client.post("/manage/", {"action": "archive_site", "site_id": self.site.pk})
+        self.site.refresh_from_db()
+        self.assertIsNotNone(self.site.archived_at)
+        listing = self.client.get("/sites/")
+        self.assertContains(listing, "No sites yet.")
+        self.assertEqual(self.client.get("/api/live-status/").json()["counts"]["operational"], 0)
+
+    def test_inspector_cannot_open_manage(self):
+        self.client.login(username="inspector2", password="demo1234")
+        self.assertEqual(self.client.get("/manage/").status_code, 403)

@@ -15,6 +15,25 @@
     {{ site_form.as_p }}
     <button class="btn" type="submit">Add site</button>
   </form>
+  {% for form in site_edit_forms %}
+    <article class="row-card {% if form.instance.archived_at %}is-muted{% endif %}">
+      <form method="post" class="stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_site">
+        <input type="hidden" name="site_id" value="{{ form.instance.pk }}">
+        {{ form.as_p }}
+        <button class="btn btn-small" type="submit">Save site</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="archive_site">
+        <input type="hidden" name="site_id" value="{{ form.instance.pk }}">
+        <button class="btn btn-quiet btn-small" type="submit">
+          {% if form.instance.archived_at %}Restore site{% else %}Archive site{% endif %}
+        </button>
+      </form>
+    </article>
+  {% endfor %}
 </section>
 
 <section class="panel">
@@ -25,6 +44,25 @@
     {{ equipment_form.as_p }}
     <button class="btn" type="submit">Add machine</button>
   </form>
+  {% for form in equipment_edit_forms %}
+    <article class="row-card {% if form.instance.archived_at %}is-muted{% endif %}">
+      <form method="post" class="stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_equipment">
+        <input type="hidden" name="equipment_id" value="{{ form.instance.pk }}">
+        {{ form.as_p }}
+        <button class="btn btn-small" type="submit">Save machine</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="archive_equipment">
+        <input type="hidden" name="equipment_id" value="{{ form.instance.pk }}">
+        <button class="btn btn-quiet btn-small" type="submit">
+          {% if form.instance.archived_at %}Restore machine{% else %}Archive machine{% endif %}
+        </button>
+      </form>
+    </article>
+  {% endfor %}
 </section>
 
 <section class="panel">
@@ -45,15 +83,48 @@
     {{ item_form.as_p }}
     <button class="btn" type="submit">Add item</button>
   </form>
-  {% for checklist in templates %}
-    <h3>{{ checklist.name }}</h3>
-    <ul class="plain-list">
-      {% for item in checklist.items.all %}
-        <li>{{ item.text }}{% if item.is_critical %} <span class="tag">Critical</span>{% endif %}</li>
-      {% empty %}
-        <li>No items yet.</li>
-      {% endfor %}
-    </ul>
+  {% regroup item_edit_forms by instance.template as checklist_groups %}
+  {% for group in checklist_groups %}
+    <h3 class="checklist-name">{{ group.grouper }}</h3>
+    {% for form in group.list %}
+      <article class="row-card {% if form.instance.archived_at %}is-muted{% endif %}">
+        <form method="post" class="stack">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="update_item">
+          <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+          {{ form.as_p }}
+          <div class="row-actions">
+            <button class="btn btn-small" type="submit">Save line</button>
+          </div>
+        </form>
+        <div class="row-actions">
+          {% if not form.instance.archived_at %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="move_item">
+              <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+              <input type="hidden" name="direction" value="up">
+              <button class="btn btn-quiet btn-small" type="submit">Up</button>
+            </form>
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="move_item">
+              <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+              <input type="hidden" name="direction" value="down">
+              <button class="btn btn-quiet btn-small" type="submit">Down</button>
+            </form>
+          {% endif %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="archive_item">
+            <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+            <button class="btn btn-quiet btn-small" type="submit">
+              {% if form.instance.archived_at %}Restore line{% else %}Archive line{% endif %}
+            </button>
+          </form>
+        </div>
+      </article>
+    {% endfor %}
   {% endfor %}
 </section>
 {% endblock %}

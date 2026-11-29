@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.forms import ImageField
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -10,9 +10,25 @@ from django.utils.formats import date_format
 from django.views.decorators.http import require_POST
 
 from .forms import ChecklistItemForm, ChecklistTemplateForm, EquipmentForm, SiteForm
-from .models import Alert, ChecklistTemplate, Equipment, Inspection, InspectionResult, Profile, Site
+from .models import (
+    Alert,
+    ChecklistItem,
+    ChecklistTemplate,
+    Equipment,
+    Inspection,
+    InspectionResult,
+    Profile,
+    Site,
+)
 from .roles import get_role, require_roles
-from .services import default_template, record_inspection, status_from_latest_inspection
+from .services import (
+    active_equipment,
+    default_template,
+    move_checklist_item,
+    record_inspection,
+    status_from_latest_inspection,
+    toggle_archive,
+)
 
 RESULT_VALUES = {
     InspectionResult.RESULT_PASS,
@@ -34,7 +50,7 @@ def live_payload():
         Equipment.STATUS_CRITICAL: 0,
         Equipment.STATUS_OFFLINE: 0,
     }
-    for row in Equipment.objects.values("status").annotate(total=Count("id")):
+    for row in active_equipment().values("status").annotate(total=Count("id")):
         counts[row["status"]] = row["total"]
 
     alerts = Alert.objects.unresolved().select_related("equipment", "inspection")[:5]
@@ -97,14 +113,16 @@ def live_status(request):
 
 @login_required
 def site_list(request):
-    sites = Site.objects.annotate(machine_count=Count("equipment"))
+    sites = Site.objects.active().annotate(
+        machine_count=Count("equipment", filter=Q(equipment__archived_at__isnull=True))
+    )
     return render(request, "monitoring/sites.html", {"sites": sites})
 
 
 @login_required
 def site_detail(request, pk):
     site = get_object_or_404(Site, pk=pk)
-    equipment = site.equipment.all()
+    equipment = site.equipment.active()
     return render(request, "monitoring/site_detail.html", {"site": site, "equipment": equipment})
 
 
@@ -119,19 +137,20 @@ def equipment_detail(request, pk):
             "equipment": equipment,
             "inspections": inspections,
             "can_hold": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
+            "can_inspect": equipment.archived_at is None and equipment.site.archived_at is None,
         },
     )
 
 
 @login_required
 def inspect_new(request):
-    equipment_list = Equipment.objects.select_related("site", "template")
+    equipment_list = active_equipment().select_related("site", "template")
     selected_id = request.POST.get("equipment") or request.GET.get("equipment") or ""
     selected = None
     if selected_id:
         selected = equipment_list.filter(pk=selected_id).first()
     template = selected.template if selected else None
-    items = list(template.items.all()) if template else []
+    items = list(template.items.active()) if template else []
 
     errors = []
     posted = {}
@@ -255,26 +274,48 @@ def manage(request):
     equipment_form = EquipmentForm(prefix="equipment")
     template_form = ChecklistTemplateForm(prefix="template")
     item_form = ChecklistItemForm(prefix="item")
+    site_error = equipment_error = item_error = None
     action = request.POST.get("action")
 
     if request.method == "POST":
         if action == "site":
             site_form = SiteForm(request.POST, prefix="site")
-            if site_form.is_valid():
-                site = site_form.save()
-                messages.success(request, f"Added site {site.name}.")
+            saved, site_form = _keep_form(request, site_form, lambda site: f"Added site {site.name}.")
+            if saved:
                 return redirect("manage")
+        elif action == "update_site":
+            site = get_object_or_404(Site, pk=request.POST.get("site_id"))
+            bound = SiteForm(request.POST, instance=site, prefix=f"site-{site.pk}")
+            saved, site_error = _keep_form(request, bound, lambda site: f"Updated {site.name}.")
+            if saved:
+                return redirect("manage")
+        elif action == "archive_site":
+            site = get_object_or_404(Site, pk=request.POST.get("site_id"))
+            archived = toggle_archive(site)
+            messages.success(request, f"{site.name} {'archived' if archived else 'restored'}.")
+            return redirect("manage")
         elif action == "equipment":
             equipment_form = EquipmentForm(request.POST, prefix="equipment")
-            if equipment_form.is_valid():
-                machine = equipment_form.save()
-                messages.success(request, f"Added {machine.code}.")
+            saved, equipment_form = _keep_form(request, equipment_form, lambda machine: f"Added {machine.code}.")
+            if saved:
                 return redirect("manage")
+        elif action == "update_equipment":
+            machine = get_object_or_404(Equipment, pk=request.POST.get("equipment_id"))
+            bound = EquipmentForm(request.POST, instance=machine, prefix=f"equipment-{machine.pk}")
+            saved, equipment_error = _keep_form(request, bound, lambda machine: f"Updated {machine.code}.")
+            if saved:
+                return redirect("manage")
+        elif action == "archive_equipment":
+            machine = get_object_or_404(Equipment, pk=request.POST.get("equipment_id"))
+            archived = toggle_archive(machine)
+            messages.success(request, f"{machine.code} {'archived' if archived else 'restored'}.")
+            return redirect("manage")
         elif action == "template":
             template_form = ChecklistTemplateForm(request.POST, prefix="template")
-            if template_form.is_valid():
-                created = template_form.save()
-                messages.success(request, f"Added checklist {created.name}.")
+            saved, template_form = _keep_form(
+                request, template_form, lambda created: f"Added checklist {created.name}."
+            )
+            if saved:
                 return redirect("manage")
         elif action == "item":
             item_form = ChecklistItemForm(request.POST, prefix="item")
@@ -285,7 +326,32 @@ def manage(request):
                 item.save()
                 messages.success(request, "Checklist item added.")
                 return redirect("manage")
+        elif action == "update_item":
+            item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
+            original_template_id = item.template_id
+            bound = ChecklistItemForm(request.POST, instance=item, prefix=f"item-{item.pk}")
+            if bound.is_valid():
+                updated = bound.save(commit=False)
+                if updated.template_id != original_template_id:
+                    last = updated.template.items.order_by("-order").first()
+                    updated.order = (last.order + 1) if last else 1
+                updated.save()
+                messages.success(request, "Checklist item updated.")
+                return redirect("manage")
+            item_error = bound
+        elif action == "archive_item":
+            item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
+            archived = toggle_archive(item)
+            messages.success(request, f"Checklist line {'archived' if archived else 'restored'}.")
+            return redirect("manage")
+        elif action == "move_item":
+            item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
+            move_checklist_item(item, request.POST.get("direction"))
+            return redirect("manage")
 
+    sites = list(Site.objects.all())
+    machines = list(Equipment.objects.select_related("site", "template"))
+    items = list(ChecklistItem.objects.select_related("template").order_by("template_id", "order", "id"))
     return render(
         request,
         "monitoring/manage.html",
@@ -294,8 +360,26 @@ def manage(request):
             "equipment_form": equipment_form,
             "template_form": template_form,
             "item_form": item_form,
-            "templates": ChecklistTemplate.objects.prefetch_related("items"),
-            "sites": Site.objects.all(),
-            "equipment": Equipment.objects.select_related("site", "template"),
+            "site_edit_forms": _instance_forms(sites, SiteForm, "site", site_error),
+            "equipment_edit_forms": _instance_forms(machines, EquipmentForm, "equipment", equipment_error),
+            "item_edit_forms": _instance_forms(items, ChecklistItemForm, "item", item_error),
         },
     )
+
+
+def _keep_form(request, form, success):
+    if form.is_valid():
+        saved = form.save()
+        messages.success(request, success(saved))
+        return True, form
+    return False, form
+
+
+def _instance_forms(rows, form_class, prefix, error_form):
+    forms = []
+    for row in rows:
+        if error_form is not None and error_form.instance.pk == row.pk:
+            forms.append(error_form)
+        else:
+            forms.append(form_class(instance=row, prefix=f"{prefix}-{row.pk}"))
+    return forms

@@ -15,7 +15,11 @@
       Not inspected yet
     {% endif %}
   </p>
-  <a class="btn" href="{% url 'inspect_new' %}?equipment={{ equipment.pk }}">Inspect this machine</a>
+  {% if can_inspect %}
+    <a class="btn" href="{% url 'inspect_new' %}?equipment={{ equipment.pk }}">Inspect this machine</a>
+  {% else %}
+    <p class="meta">This machine is archived, so it is off the round.</p>
+  {% endif %}
   {% if can_hold %}
     <form method="post" action="{% url 'equipment_presence' equipment.pk %}">
       {% csrf_token %}

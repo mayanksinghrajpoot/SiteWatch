@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.utils import timezone
 
 from .models import (
     Alert,
@@ -8,6 +9,31 @@ from .models import (
     InspectionPhoto,
     InspectionResult,
 )
+
+
+def active_equipment():
+    return Equipment.objects.active().filter(site__archived_at__isnull=True)
+
+
+def toggle_archive(obj):
+    obj.archived_at = None if obj.archived_at else timezone.now()
+    obj.save(update_fields=["archived_at"])
+    return obj.archived_at is not None
+
+
+def move_checklist_item(item, direction):
+    siblings = list(item.template.items.active().order_by("order", "id"))
+    index = next((position for position, sibling in enumerate(siblings) if sibling.pk == item.pk), None)
+    if index is None:
+        return
+    swap_with = index - 1 if direction == "up" else index + 1
+    if swap_with < 0 or swap_with >= len(siblings):
+        return
+    siblings[index], siblings[swap_with] = siblings[swap_with], siblings[index]
+    for position, sibling in enumerate(siblings, start=1):
+        if sibling.order != position:
+            sibling.order = position
+            sibling.save(update_fields=["order"])
 
 
 def default_template():

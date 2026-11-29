@@ -2,6 +2,11 @@ from django.conf import settings
 from django.db import models
 
 
+class ActiveQuerySet(models.QuerySet):
+    def active(self):
+        return self.filter(archived_at__isnull=True)
+
+
 class Profile(models.Model):
     ROLE_INSPECTOR = "inspector"
     ROLE_SUPERVISOR = "supervisor"
@@ -23,6 +28,9 @@ class Site(models.Model):
     name = models.CharField(max_length=120)
     address = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ActiveQuerySet.as_manager()
 
     class Meta:
         ordering = ["name"]
@@ -53,6 +61,9 @@ class Equipment(models.Model):
     code = models.CharField(max_length=40, unique=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_OPERATIONAL)
     last_inspected_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ActiveQuerySet.as_manager()
 
     class Meta:
         ordering = ["site__name", "name"]
@@ -80,6 +91,9 @@ class ChecklistItem(models.Model):
     text = models.CharField(max_length=255)
     is_critical = models.BooleanField(default=False)
     order = models.PositiveIntegerField(default=0)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ActiveQuerySet.as_manager()
 
     class Meta:
         ordering = ["order", "id"]

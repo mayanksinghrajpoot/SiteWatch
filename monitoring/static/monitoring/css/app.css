@@ -374,6 +374,9 @@ label, .stack p {
 .btn:hover { background: var(--amber-deep); text-decoration: none; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-quiet { background: var(--navy); }
+.btn-small { padding: 0.5rem 0.75rem; font-size: 0.85rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.checklist-name { margin: 0.9rem 0 0.2rem; font-size: 1rem; }
 
 .inline-link { font-weight: 700; }
 .errorlist { margin: 0; padding-left: 1.1rem; color: var(--red); font-weight: 600; }
