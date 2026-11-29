@@ -461,7 +461,10 @@ class InspectionFlowTests(TestCase):
         self.assertEqual(self.client.get("/api/live-status/").json()["counts"]["critical"], 1)
 
 
-class CorrectiveActionTests(InspectionFlowTests):
+class CorrectiveActionTests(TestCase):
+    def setUp(self):
+        InspectionFlowTests.setUp(self)
+
     def _open_alert(self):
         record_inspection(
             equipment=self.machine,
