@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
@@ -10,7 +11,7 @@ from django.utils import timezone
 from django.utils.formats import date_format
 from django.views.decorators.http import require_POST
 
-from .forms import ChecklistItemForm, ChecklistTemplateForm, EquipmentForm, SiteForm
+from .forms import ChecklistItemForm, ChecklistTemplateForm, EquipmentForm, SiteAccessForm, SiteForm
 from .models import (
     Alert,
     ChecklistItem,
@@ -21,7 +22,7 @@ from .models import (
     Profile,
     Site,
 )
-from .roles import get_role, require_roles
+from .roles import assigned_site_ids, get_role, require_roles
 from .services import (
     active_equipment,
     default_template,
@@ -80,22 +81,29 @@ def alert_payload(alert):
     }
 
 
-def live_payload():
+def live_payload(user):
+    site_ids = assigned_site_ids(user)
     counts = {
         Equipment.STATUS_OPERATIONAL: 0,
         Equipment.STATUS_WARNING: 0,
         Equipment.STATUS_CRITICAL: 0,
         Equipment.STATUS_OFFLINE: 0,
     }
-    for row in active_equipment().values("status").annotate(total=Count("id")):
+    for row in active_equipment().filter(site_id__in=site_ids).values("status").annotate(total=Count("id")):
         counts[row["status"]] = row["total"]
 
-    alerts = Alert.objects.unresolved().select_related("equipment", "inspection")[:5]
-    inspections = Inspection.objects.select_related("equipment", "equipment__site", "inspector")[:5]
+    alerts = (
+        Alert.objects.unresolved()
+        .filter(equipment__site_id__in=site_ids)
+        .select_related("equipment", "inspection", "acknowledged_by")[:5]
+    )
+    inspections = Inspection.objects.filter(equipment__site_id__in=site_ids).select_related(
+        "equipment", "equipment__site", "inspector"
+    )[:5]
 
     return {
         "counts": counts,
-        "open_alerts": Alert.objects.unresolved().count(),
+        "open_alerts": Alert.objects.unresolved().filter(equipment__site_id__in=site_ids).count(),
         "alerts": [alert_payload(alert) for alert in alerts],
         "inspections": [
             {
@@ -120,17 +128,20 @@ def dashboard(request):
     return render(
         request,
         "monitoring/dashboard.html",
-        {"live": live_payload(), "role_label": dict(Profile.ROLE_CHOICES).get(get_role(request.user), "")},
+        {"live": live_payload(request.user), "role_label": dict(Profile.ROLE_CHOICES).get(get_role(request.user), "")},
     )
 
 
 def alerts_live_payload(request):
-    alerts = Alert.objects.select_related("equipment", "inspection", "acknowledged_by")
+    site_ids = assigned_site_ids(request.user)
+    alerts = Alert.objects.filter(equipment__site_id__in=site_ids).select_related(
+        "equipment", "inspection", "acknowledged_by"
+    )
     if (request.GET.get("state") or "open") != "all":
         alerts = alerts.unresolved()
     page = page_of(request, alerts)
     return {
-        "open_alerts": Alert.objects.unresolved().count(),
+        "open_alerts": Alert.objects.unresolved().filter(equipment__site_id__in=site_ids).count(),
         "can_ack": get_role(request.user) in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN},
         "alerts": [alert_payload(alert) for alert in page],
         "updated_at": stamp(timezone.now()),
@@ -142,7 +153,7 @@ def live_status(request):
     if request.GET.get("view") == "alerts":
         payload = alerts_live_payload(request)
     else:
-        payload = live_payload()
+        payload = live_payload(request.user)
     response = JsonResponse(payload)
     response["Cache-Control"] = "no-store"
     return response
@@ -150,7 +161,7 @@ def live_status(request):
 
 @login_required
 def site_list(request):
-    sites = Site.objects.active().annotate(
+    sites = Site.objects.active().filter(pk__in=assigned_site_ids(request.user)).annotate(
         machine_count=Count("equipment", filter=Q(equipment__archived_at__isnull=True))
     )
     return render(request, "monitoring/sites.html", {"sites": sites})
@@ -158,14 +169,17 @@ def site_list(request):
 
 @login_required
 def site_detail(request, pk):
-    site = get_object_or_404(Site, pk=pk)
+    site = get_object_or_404(Site.objects.filter(pk__in=assigned_site_ids(request.user)), pk=pk)
     equipment = site.equipment.active()
     return render(request, "monitoring/site_detail.html", {"site": site, "equipment": equipment})
 
 
 @login_required
 def equipment_detail(request, pk):
-    equipment = get_object_or_404(Equipment.objects.select_related("site"), pk=pk)
+    equipment = get_object_or_404(
+        Equipment.objects.select_related("site").filter(site_id__in=assigned_site_ids(request.user)),
+        pk=pk,
+    )
     inspections = page_of(request, equipment.inspections.select_related("inspector"))
     return render(
         request,
@@ -181,7 +195,9 @@ def equipment_detail(request, pk):
 
 @login_required
 def inspect_new(request):
-    equipment_list = active_equipment().select_related("site", "template")
+    equipment_list = active_equipment().filter(site_id__in=assigned_site_ids(request.user)).select_related(
+        "site", "template"
+    )
     selected_id = request.POST.get("equipment") or request.GET.get("equipment") or ""
     selected = None
     if selected_id:
@@ -252,7 +268,9 @@ def inspect_new(request):
 @login_required
 def inspection_detail(request, pk):
     inspection = get_object_or_404(
-        Inspection.objects.select_related("equipment", "equipment__site", "inspector", "template"),
+        Inspection.objects.select_related("equipment", "equipment__site", "inspector", "template").filter(
+            equipment__site_id__in=assigned_site_ids(request.user)
+        ),
         pk=pk,
     )
     results = inspection.results.select_related("item")
@@ -266,7 +284,10 @@ def inspection_detail(request, pk):
 
 @login_required
 def inspection_list(request):
-    inspections = Inspection.objects.select_related("equipment", "equipment__site", "inspector")
+    site_ids = assigned_site_ids(request.user)
+    inspections = Inspection.objects.filter(equipment__site_id__in=site_ids).select_related(
+        "equipment", "equipment__site", "inspector"
+    )
     site_id = request.GET.get("site") or ""
     equipment_id = request.GET.get("equipment") or ""
     result = request.GET.get("result") or ""
@@ -281,8 +302,8 @@ def inspection_list(request):
         "monitoring/inspections.html",
         {
             "inspections": page_of(request, inspections),
-            "sites": Site.objects.all(),
-            "equipment_list": Equipment.objects.select_related("site"),
+            "sites": Site.objects.filter(pk__in=site_ids),
+            "equipment_list": Equipment.objects.filter(site_id__in=site_ids).select_related("site"),
             "filters": {"site": site_id, "equipment": equipment_id, "result": result},
         },
     )
@@ -290,7 +311,9 @@ def inspection_list(request):
 
 @login_required
 def alert_list(request):
-    alerts = Alert.objects.select_related("equipment", "inspection", "acknowledged_by")
+    alerts = Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
+        "equipment", "inspection", "acknowledged_by"
+    )
     state = request.GET.get("state") or "open"
     if state != "all":
         state = "open"
@@ -309,7 +332,7 @@ def alert_list(request):
 @login_required
 @require_POST
 def set_equipment_presence(request, pk):
-    equipment = get_object_or_404(Equipment, pk=pk)
+    equipment = get_object_or_404(Equipment.objects.filter(site_id__in=assigned_site_ids(request.user)), pk=pk)
     if get_role(request.user) not in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}:
         messages.error(request, "Only a supervisor or admin can change an offline hold.")
         return redirect("equipment_detail", pk=equipment.pk)
@@ -331,7 +354,10 @@ def acknowledge_alert(request, pk):
     if get_role(request.user) not in {Profile.ROLE_SUPERVISOR, Profile.ROLE_ADMIN}:
         messages.error(request, "Only a supervisor or admin can acknowledge an alert.")
         return redirect("alert_list")
-    alert = get_object_or_404(Alert, pk=pk)
+    alert = get_object_or_404(
+        Alert.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)),
+        pk=pk,
+    )
     if alert.acknowledged_at is None:
         alert.acknowledged_at = timezone.now()
         alert.acknowledged_by = request.user
@@ -349,6 +375,7 @@ def manage(request):
     equipment_form = EquipmentForm(prefix="equipment")
     template_form = ChecklistTemplateForm(prefix="template")
     item_form = ChecklistItemForm(prefix="item")
+    access_form = SiteAccessForm()
     site_error = equipment_error = item_error = None
     action = request.POST.get("action")
 
@@ -423,6 +450,13 @@ def manage(request):
             item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
             move_checklist_item(item, request.POST.get("direction"))
             return redirect("manage")
+        elif action == "access":
+            access_form = SiteAccessForm(request.POST)
+            if access_form.is_valid():
+                person = access_form.cleaned_data["user"]
+                person.profile.sites.set(access_form.cleaned_data["sites"])
+                messages.success(request, f"Updated site access for {person.username}.")
+                return redirect("manage")
 
     sites = list(Site.objects.all())
     machines = list(Equipment.objects.select_related("site", "template"))
@@ -438,6 +472,8 @@ def manage(request):
             "site_edit_forms": _instance_forms(sites, SiteForm, "site", site_error),
             "equipment_edit_forms": _instance_forms(machines, EquipmentForm, "equipment", equipment_error),
             "item_edit_forms": _instance_forms(items, ChecklistItemForm, "item", item_error),
+            "access_form": access_form,
+            "staff": User.objects.select_related("profile").prefetch_related("profile__sites").order_by("username"),
         },
     )
 

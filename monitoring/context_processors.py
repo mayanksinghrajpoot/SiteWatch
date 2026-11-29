@@ -1,5 +1,5 @@
 from .models import Alert
-from .roles import get_role
+from .roles import assigned_site_ids, get_role
 
 
 def monitoring(request):
@@ -8,5 +8,7 @@ def monitoring(request):
         return {"role": "", "open_alert_count": 0}
     return {
         "role": get_role(user),
-        "open_alert_count": Alert.objects.unresolved().count(),
+        "open_alert_count": Alert.objects.unresolved()
+        .filter(equipment__site_id__in=assigned_site_ids(user))
+        .count(),
     }

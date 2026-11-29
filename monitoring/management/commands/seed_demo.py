@@ -99,6 +99,10 @@ class Command(BaseCommand):
                 machine.status = status
             machine.save(update_fields=["site", "name", "status", "template"])
 
+        for username, _first_name, _role, _is_admin in USERS:
+            user = User.objects.get(username=username)
+            user.profile.sites.set(Site.objects.all())
+
         pump = Equipment.objects.get(code="P-3")
         Alert.objects.get_or_create(
             equipment=pump,

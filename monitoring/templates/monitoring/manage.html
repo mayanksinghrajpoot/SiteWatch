@@ -66,6 +66,27 @@
 </section>
 
 <section class="panel">
+  <header class="panel-head"><h2>Site access</h2></header>
+  <p class="meta">Inspectors and supervisors only see the sites you assign. Admins see every site.</p>
+  <ul class="plain-list">
+    {% for person in staff %}
+      <li>
+        {{ person.username }}
+        <span class="meta">
+          {% for site in person.profile.sites.all %}{{ site.name }}{% if not forloop.last %}, {% endif %}{% empty %}No sites{% endfor %}
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="access">
+    {{ access_form.as_p }}
+    <button class="btn" type="submit">Save access</button>
+  </form>
+</section>
+
+<section class="panel">
   <header class="panel-head"><h2>New checklist</h2></header>
   <form method="post" class="stack">
     {% csrf_token %}

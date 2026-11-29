@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib.auth.models import User
 
 from .models import ChecklistItem, ChecklistTemplate, Equipment, Site
 
@@ -29,6 +30,24 @@ class ChecklistTemplateForm(StyledModelForm):
     class Meta:
         model = ChecklistTemplate
         fields = ["name", "description"]
+
+
+class SiteAccessForm(forms.Form):
+    user = forms.ModelChoiceField(queryset=User.objects.order_by("username"))
+    sites = forms.ModelMultipleChoiceField(
+        queryset=Site.objects.order_by("name"),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["user"].widget.attrs["class"] = "field"
+        self.fields["user"].label_from_instance = lambda user: (
+            f"{user.username} ({user.profile.get_role_display()})"
+            if hasattr(user, "profile")
+            else user.username
+        )
 
 
 class ChecklistItemForm(StyledModelForm):

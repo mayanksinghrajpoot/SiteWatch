@@ -28,6 +28,8 @@ class InspectionFlowTests(TestCase):
         self.machine = Equipment.objects.create(
             site=site, name="Boiler B-12", code="B-12", template=self.template
         )
+        self.inspector.profile.sites.add(site)
+        self.supervisor.profile.sites.add(site)
         self.critical = ChecklistItem.objects.create(
             template=self.template, text="No visible leaks or drips", is_critical=True, order=1
         )
@@ -271,6 +273,31 @@ class InspectionFlowTests(TestCase):
         self.assertEqual(payload["alerts"][0]["ack_url"], f"/alerts/{alert.pk}/acknowledge/")
         self.client.login(username="inspector", password="demo1234")
         self.assertFalse(self.client.get("/api/live-status/?view=alerts").json()["can_ack"])
+
+    def test_people_only_see_sites_they_are_assigned(self):
+        other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")
+        pump = Equipment.objects.create(
+            site=other,
+            name="Pump P-3",
+            code="P-3",
+            template=self.template,
+            status=Equipment.STATUS_CRITICAL,
+        )
+        Alert.objects.create(equipment=pump, message="Seal leak", severity=Alert.SEVERITY_CRITICAL)
+        self.client.login(username="inspector", password="demo1234")
+        self.assertContains(self.client.get("/sites/"), "North Plant")
+        self.assertNotContains(self.client.get("/sites/"), "Riverside Depot")
+        self.assertEqual(self.client.get(f"/sites/{other.pk}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/equipment/{pump.pk}/").status_code, 404)
+        payload = self.client.get("/api/live-status/").json()
+        self.assertEqual(payload["counts"]["critical"], 0)
+        self.assertEqual(payload["open_alerts"], 0)
+        admin = User.objects.create_user("admin", password="demo1234")
+        admin.profile.role = Profile.ROLE_ADMIN
+        admin.profile.save()
+        self.client.login(username="admin", password="demo1234")
+        self.assertContains(self.client.get("/sites/"), "Riverside Depot")
+        self.assertEqual(self.client.get("/api/live-status/").json()["counts"]["critical"], 1)
 
 
 class ManageEditTests(TestCase):

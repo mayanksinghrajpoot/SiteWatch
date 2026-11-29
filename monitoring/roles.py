@@ -3,7 +3,7 @@ from functools import wraps
 from django.http import HttpResponseForbidden
 from django.contrib.auth.decorators import login_required
 
-from .models import Profile
+from .models import Profile, Site
 
 
 def get_role(user):
@@ -14,6 +14,12 @@ def get_role(user):
     except Profile.DoesNotExist:
         profile = Profile.objects.create(user=user)
         return profile.role
+
+
+def assigned_site_ids(user):
+    if get_role(user) == Profile.ROLE_ADMIN:
+        return Site.objects.values("pk")
+    return user.profile.sites.values("pk")
 
 
 def require_roles(*roles):
