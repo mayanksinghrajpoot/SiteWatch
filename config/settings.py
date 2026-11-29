@@ -1,9 +1,14 @@
 import os
+import sys
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from config.database import postgres_config, sqlite_config
+from config.env import load_env_file
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_env_file(BASE_DIR / ".env")
 
 
 def env_flag(name, default="0"):
@@ -67,12 +72,12 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
-    }
-}
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+RUNNING_TESTS = "test" in sys.argv
+if DATABASE_URL and not RUNNING_TESTS:
+    DATABASES = {"default": postgres_config(DATABASE_URL)}
+else:
+    DATABASES = {"default": sqlite_config(BASE_DIR / "db.sqlite3")}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -102,7 +107,11 @@ if not DEBUG:
         },
     }
 
-if env_flag("DJANGO_SECURE_SSL"):
+if RUNNING_TESTS:
+    DEBUG = True
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+
+if env_flag("DJANGO_SECURE_SSL") and not RUNNING_TESTS:
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
