@@ -314,6 +314,14 @@ class InspectionFlowTests(TestCase):
         hidden = self.client.get("/api/live-status/").json()
         self.assertEqual(hidden["overdue_count"], 0)
 
+    def test_machine_page_offers_a_qr_code_for_its_checklist(self):
+        self.client.login(username="inspector", password="demo1234")
+        page = self.client.get(f"/equipment/{self.machine.pk}/")
+        self.assertContains(page, f"/equipment/{self.machine.pk}/qr.png")
+        image = self.client.get(f"/equipment/{self.machine.pk}/qr.png")
+        self.assertEqual(image["Content-Type"], "image/png")
+        self.assertTrue(image.content.startswith(b"\x89PNG"))
+
     def test_people_only_see_sites_they_are_assigned(self):
         other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")
         pump = Equipment.objects.create(

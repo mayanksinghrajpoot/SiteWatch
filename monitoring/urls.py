@@ -9,6 +9,7 @@ urlpatterns = [
     path("sites/", views.site_list, name="site_list"),
     path("sites/<int:pk>/", views.site_detail, name="site_detail"),
     path("equipment/<int:pk>/", views.equipment_detail, name="equipment_detail"),
+    path("equipment/<int:pk>/qr.png", views.equipment_qr, name="equipment_qr"),
     path("equipment/<int:pk>/presence/", views.set_equipment_presence, name="equipment_presence"),
     path("inspect/new/", views.inspect_new, name="inspect_new"),
     path("inspections/", views.inspection_list, name="inspection_list"),

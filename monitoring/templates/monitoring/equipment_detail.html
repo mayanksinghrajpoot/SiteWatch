@@ -38,6 +38,14 @@
   {% endif %}
 </header>
 
+{% if can_inspect %}
+<section class="panel qr-card">
+  <h2>Scan to inspect</h2>
+  <img src="{% url 'equipment_qr' equipment.pk %}" width="220" height="220" alt="QR code that opens the checklist for {{ equipment.code }}">
+  <p class="meta">The phone camera opens this machine's checklist.</p>
+</section>
+{% endif %}
+
 <section class="panel">
   <header class="panel-head"><h2>Recent inspections</h2></header>
   <div class="stack">

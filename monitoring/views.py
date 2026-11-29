@@ -1,3 +1,6 @@
+import io
+
+import qrcode
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
@@ -5,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.forms import ImageField
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -235,6 +238,19 @@ def equipment_detail(request, pk):
             }[schedule_state(equipment)],
         },
     )
+
+
+@login_required
+def equipment_qr(request, pk):
+    equipment = get_object_or_404(
+        Equipment.objects.filter(site_id__in=assigned_site_ids(request.user)),
+        pk=pk,
+    )
+    target = request.build_absolute_uri(f"/inspect/new/?equipment={equipment.pk}")
+    image = qrcode.make(target)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return HttpResponse(buffer.getvalue(), content_type="image/png")
 
 
 @login_required
