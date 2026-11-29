@@ -10,6 +10,7 @@ from .models import (
     InspectionPhoto,
     InspectionResult,
     Profile,
+    PushSubscription,
     Site,
 )
 
@@ -70,3 +71,8 @@ class AlertAdmin(admin.ModelAdmin):
 @admin.register(CorrectiveAction)
 class CorrectiveActionAdmin(admin.ModelAdmin):
     list_display = ("alert", "assignee", "due_on", "closed_at")
+
+
+@admin.register(PushSubscription)
+class PushSubscriptionAdmin(admin.ModelAdmin):
+    list_display = ("user", "created_at")

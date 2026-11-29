@@ -1,4 +1,5 @@
 import io
+import json
 import re
 from datetime import timedelta
 
@@ -17,6 +18,7 @@ from monitoring.models import (
     Equipment,
     Inspection,
     Profile,
+    PushSubscription,
     Site,
 )
 from monitoring.services import record_inspection
@@ -331,6 +333,54 @@ class InspectionFlowTests(TestCase):
         worker = self.client.get("/sw.js")
         self.assertContains(worker, "sitewatch-shell")
         self.assertIn("javascript", worker["Content-Type"])
+
+    def test_critical_alert_emails_supervisors_and_admins_only(self):
+        self.supervisor.email = "lead@example.com"
+        self.supervisor.save(update_fields=["email"])
+        self.inspector.email = "walk@example.com"
+        self.inspector.save(update_fields=["email"])
+        admin = User.objects.create_user("boss", password="demo1234", email="boss@example.com")
+        admin.profile.role = Profile.ROLE_ADMIN
+        admin.profile.save(update_fields=["role"])
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photos=None,
+        )
+        recipients = [address for message in mail.outbox for address in message.to]
+        self.assertIn("lead@example.com", recipients)
+        self.assertIn("boss@example.com", recipients)
+        self.assertNotIn("walk@example.com", recipients)
+        mail.outbox.clear()
+        record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "pass", "note": ""},
+                {"item": self.minor, "result": "fail", "note": ""},
+            ],
+            notes="",
+            photos=None,
+        )
+        self.assertEqual(mail.outbox, [])
+
+    def test_supervisor_can_register_a_phone_for_push(self):
+        body = json.dumps({"endpoint": "https://push.example/1", "keys": {"p256dh": "key", "auth": "auth"}})
+        self.client.login(username="inspector", password="demo1234")
+        denied = self.client.post("/push/subscribe/", data=body, content_type="application/json")
+        self.assertEqual(denied.status_code, 403)
+        self.client.login(username="supervisor", password="demo1234")
+        saved = self.client.post("/push/subscribe/", data=body, content_type="application/json")
+        self.assertEqual(saved.status_code, 204)
+        self.assertEqual(PushSubscription.objects.get().user, self.supervisor)
+        self.assertContains(self.client.get("/"), "Phone alerts")
 
     def test_people_only_see_sites_they_are_assigned(self):
         other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")

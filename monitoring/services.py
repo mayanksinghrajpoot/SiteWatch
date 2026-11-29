@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from .notifications import notify_critical_alert
 from .models import (
     Alert,
     ChecklistTemplate,
@@ -147,9 +148,10 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
     equipment.last_inspected_at = inspection.submitted_at
     equipment.save(update_fields=["status", "last_inspected_at"])
 
+    alert = None
     if severity:
         names = ", ".join(item.text for item in failed_items[:3])
-        Alert.objects.create(
+        alert = Alert.objects.create(
             equipment=equipment,
             inspection=inspection,
             severity=severity,
@@ -157,6 +159,8 @@ def record_inspection(*, equipment, inspector, template, item_payload, notes, ph
         )
     if overall == Inspection.RESULT_PASS:
         resolve_open_alerts(equipment, inspection)
+    if alert is not None and alert.severity == Alert.SEVERITY_CRITICAL:
+        notify_critical_alert(alert)
     return inspection
 
 

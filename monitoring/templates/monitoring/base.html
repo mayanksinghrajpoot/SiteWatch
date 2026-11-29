@@ -20,6 +20,9 @@
       {% if role == "admin" %}
         <a class="text-btn" href="{% url 'manage' %}">Manage</a>
       {% endif %}
+      {% if role == "supervisor" or role == "admin" %}
+        <button class="text-btn" type="button" data-push-button>Phone alerts</button>
+      {% endif %}
       <span class="role-pill">{{ role }}</span>
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
@@ -68,6 +71,10 @@
       navigator.serviceWorker.register("{% url 'service_worker' %}");
     }
   </script>
+  {% endif %}
+  {% if role == "supervisor" or role == "admin" %}
+  {% load static %}
+  <script src="{% static 'monitoring/js/push.js' %}"></script>
   {% endif %}
 </body>
 </html>

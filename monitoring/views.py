@@ -1,4 +1,5 @@
 import io
+import json
 from pathlib import Path
 
 import qrcode
@@ -35,6 +36,7 @@ from .models import (
     Inspection,
     InspectionResult,
     Profile,
+    PushSubscription,
     Site,
 )
 from .roles import assigned_site_ids, get_role, require_roles
@@ -165,6 +167,32 @@ def live_payload(user):
         ],
         "updated_at": stamp(timezone.now()),
     }
+
+
+@login_required
+def push_key(request):
+    public_key = settings.VAPID_PUBLIC_KEY
+    return JsonResponse({"enabled": bool(public_key), "publicKey": public_key})
+
+
+@login_required
+@require_POST
+def push_subscribe(request):
+    if not _can_supervise(request.user):
+        return JsonResponse({"error": "Only a supervisor or admin can turn on phone alerts."}, status=403)
+    try:
+        payload = json.loads(request.body.decode() or "{}")
+        endpoint = payload["endpoint"]
+        keys = payload["keys"]
+        p256dh = keys["p256dh"]
+        auth = keys["auth"]
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        return JsonResponse({"error": "Send a browser push subscription."}, status=400)
+    PushSubscription.objects.update_or_create(
+        endpoint=endpoint,
+        defaults={"user": request.user, "p256dh": p256dh, "auth": auth},
+    )
+    return HttpResponse(status=204)
 
 
 def service_worker(request):
