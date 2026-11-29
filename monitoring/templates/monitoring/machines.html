@@ -1,0 +1,26 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Machines · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>{% if status %}{{ status|title }}{% else %}Machines{% endif %}</h1>
+  <p class="filter-row">
+    <a href="{% url 'machine_list' %}" {% if not status %}class="is-current"{% endif %}>All</a>
+    {% for value, label in statuses %}
+      <a href="?status={{ value }}" {% if status == value %}class="is-current"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </p>
+</header>
+<div class="stack">
+  {% for machine in machines %}
+    <a class="row-card" href="{% url 'equipment_detail' machine.pk %}">
+      <span class="pill pill-{{ machine.status }}">{{ machine.get_status_display }}</span>
+      <strong>{{ machine.name }}</strong>
+      <span class="meta">{{ machine.code }} · {{ machine.site.name }}</span>
+    </a>
+  {% empty %}
+    <p class="empty">No machines match.</p>
+  {% endfor %}
+</div>
+{% endblock %}

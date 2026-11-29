@@ -1,6 +1,8 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
+from django.db.models import Count, Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from .notifications import notify_critical_alert
@@ -79,6 +81,67 @@ def schedule_rows(site_ids, today=None):
         }
         (due if state == "due" else overdue).append(row)
     return due, overdue
+
+
+def trend_report(site_ids):
+    today = timezone.localdate()
+    start = today - timedelta(days=13)
+    start_at = timezone.make_aware(datetime.combine(start, time.min))
+    counted = {
+        row["day"]: row["total"]
+        for row in Inspection.objects.filter(equipment__site_id__in=site_ids, submitted_at__gte=start_at)
+        .annotate(day=TruncDate("submitted_at"))
+        .values("day")
+        .annotate(total=Count("id"))
+    }
+    days = []
+    for offset in range(14):
+        day = start + timedelta(days=offset)
+        days.append({"day": day, "total": counted.get(day, 0)})
+    peak = max((row["total"] for row in days), default=0)
+    for row in days:
+        row["label"] = row["day"].strftime("%b ") + str(row["day"].day)
+        row["width"] = 0 if peak == 0 else round(row["total"] * 100 / peak)
+    machines = (
+        Equipment.objects.filter(site_id__in=site_ids, archived_at__isnull=True, site__archived_at__isnull=True)
+        .annotate(
+            rounds=Count("inspections", filter=Q(inspections__submitted_at__gte=start_at)),
+            fails=Count(
+                "inspections",
+                filter=Q(
+                    inspections__submitted_at__gte=start_at,
+                    inspections__overall_result=Inspection.RESULT_FAIL,
+                ),
+            ),
+        )
+        .filter(rounds__gt=0)
+        .order_by("-fails", "code")
+    )
+    fail_rates = [
+        {
+            "code": machine.code,
+            "name": machine.name,
+            "rounds": machine.rounds,
+            "fails": machine.fails,
+            "rate": round(machine.fails * 100 / machine.rounds),
+        }
+        for machine in machines
+    ]
+    samples = [
+        (alert.acknowledged_at - alert.created_at).total_seconds()
+        for alert in Alert.objects.filter(
+            equipment__site_id__in=site_ids,
+            acknowledged_at__isnull=False,
+            created_at__gte=start_at,
+        ).only("created_at", "acknowledged_at")
+    ]
+    acknowledge_hours = round(sum(samples) / len(samples) / 3600, 1) if samples else None
+    return {
+        "days": days,
+        "fail_rates": fail_rates,
+        "acknowledge_hours": acknowledge_hours,
+        "acknowledge_count": len(samples),
+    }
 
 
 def default_template():

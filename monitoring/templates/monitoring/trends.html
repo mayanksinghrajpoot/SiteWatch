@@ -1,0 +1,49 @@
+{% extends "monitoring/base.html" %}
+
+{% block title %}Trends · Sitewatch{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Trends</h1>
+  <p>The last 14 days for the sites you can see.</p>
+</header>
+
+<section class="panel">
+  <header class="panel-head"><h2>Inspections per day</h2></header>
+  <div class="stack">
+    {% for day in days %}
+      <div class="bar-row">
+        <span class="meta">{{ day.label }}</span>
+        <span class="bar-track"><span class="bar-fill" style="width: {{ day.width }}%"></span></span>
+        <span>{{ day.total }}</span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <header class="panel-head"><h2>Fail rate</h2></header>
+  <div class="stack">
+    {% for machine in fail_rates %}
+      <div class="bar-row">
+        <span class="meta">{{ machine.code }}</span>
+        <span class="bar-track"><span class="bar-fill is-fail" style="width: {{ machine.rate }}%"></span></span>
+        <span>{{ machine.rate }}%</span>
+      </div>
+      <p class="meta">{{ machine.name }} · {{ machine.fails }} failed of {{ machine.rounds }}</p>
+    {% empty %}
+      <p class="empty">No rounds in this window.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <header class="panel-head"><h2>Time to acknowledge</h2></header>
+  {% if acknowledge_hours == None %}
+    <p class="empty">No acknowledged alerts in this window.</p>
+  {% else %}
+    <p><strong>{{ acknowledge_hours }} hours</strong></p>
+    <p class="meta">Average from alert open to acknowledge, across {{ acknowledge_count }} alert{{ acknowledge_count|pluralize }}.</p>
+  {% endif %}
+</section>
+{% endblock %}

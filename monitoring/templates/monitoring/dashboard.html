@@ -8,27 +8,28 @@
   <div>
     <p class="eyebrow">{{ role_label }}</p>
     <h1>Hello, {{ user.first_name|default:user.username }}</h1>
+    <p class="meta"><a href="{% url 'trends' %}">Trends</a> · <a href="{% url 'schedule' %}">Schedule</a></p>
   </div>
   <p class="live-pill" data-live-pill><span class="dot"></span> Live</p>
 </section>
 
 <section class="stats" aria-label="Machine status">
-  <article class="stat stat-operational">
+  <a class="stat stat-operational" href="{% url 'machine_list' %}?status=operational">
     <span>Operational</span>
     <strong data-count="operational">{{ live.counts.operational }}</strong>
-  </article>
-  <article class="stat stat-warning">
+  </a>
+  <a class="stat stat-warning" href="{% url 'machine_list' %}?status=warning">
     <span>Warning</span>
     <strong data-count="warning">{{ live.counts.warning }}</strong>
-  </article>
-  <article class="stat stat-critical">
+  </a>
+  <a class="stat stat-critical" href="{% url 'machine_list' %}?status=critical">
     <span>Critical</span>
     <strong data-count="critical">{{ live.counts.critical }}</strong>
-  </article>
-  <article class="stat stat-offline">
+  </a>
+  <a class="stat stat-offline" href="{% url 'machine_list' %}?status=offline">
     <span>Offline</span>
     <strong data-count="offline">{{ live.counts.offline }}</strong>
-  </article>
+  </a>
 </section>
 
 <section class="stats" aria-label="Inspection schedule">

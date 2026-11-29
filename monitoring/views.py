@@ -50,6 +50,7 @@ from .services import (
     schedule_rows,
     schedule_state,
     status_from_latest_inspection,
+    trend_report,
     toggle_archive,
 )
 
@@ -289,6 +290,27 @@ def equipment_qr(request, pk):
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return HttpResponse(buffer.getvalue(), content_type="image/png")
+
+
+@login_required
+def machine_list(request):
+    status = request.GET.get("status") or ""
+    machines = active_equipment().filter(site_id__in=assigned_site_ids(request.user)).select_related("site")
+    if status in dict(Equipment.STATUS_CHOICES):
+        machines = machines.filter(status=status)
+    else:
+        status = ""
+    return render(
+        request,
+        "monitoring/machines.html",
+        {"machines": machines, "status": status, "statuses": Equipment.STATUS_CHOICES},
+    )
+
+
+@login_required
+def trends(request):
+    report = trend_report(assigned_site_ids(request.user))
+    return render(request, "monitoring/trends.html", report)
 
 
 @login_required

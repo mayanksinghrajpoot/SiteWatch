@@ -382,6 +382,44 @@ class InspectionFlowTests(TestCase):
         self.assertEqual(PushSubscription.objects.get().user, self.supervisor)
         self.assertContains(self.client.get("/"), "Phone alerts")
 
+    def test_status_counts_link_to_a_filtered_machine_list_and_trends(self):
+        self.machine.status = Equipment.STATUS_CRITICAL
+        self.machine.save(update_fields=["status"])
+        hidden = Equipment.objects.create(
+            site=Site.objects.create(name="Other Depot", address="1 Side Street"),
+            name="Hidden pump",
+            code="H-1",
+            template=self.template,
+            status=Equipment.STATUS_CRITICAL,
+        )
+        self.client.login(username="inspector", password="demo1234")
+        self.assertContains(self.client.get("/"), 'href="/machines/?status=critical"')
+        self.assertContains(self.client.get("/machines/?status=critical"), "Boiler B-12")
+        self.assertNotContains(self.client.get("/machines/?status=critical"), hidden.name)
+        self.assertNotContains(self.client.get("/machines/?status=operational"), "Boiler B-12")
+
+        failed = record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photos=None,
+        )
+        alert = Alert.objects.get(inspection=failed)
+        alert.acknowledged_at = alert.created_at + timedelta(hours=2)
+        alert.acknowledged_by = self.supervisor
+        alert.save(update_fields=["acknowledged_at", "acknowledged_by"])
+        page = self.client.get("/trends/")
+        self.assertContains(page, "Fail rate")
+        self.assertContains(page, "B-12")
+        self.assertContains(page, "100%")
+        self.assertContains(page, "2.0 hours")
+        self.assertNotContains(page, "Hidden pump")
+
     def test_people_only_see_sites_they_are_assigned(self):
         other = Site.objects.create(name="Riverside Depot", address="8 Wharf Lane")
         pump = Equipment.objects.create(
