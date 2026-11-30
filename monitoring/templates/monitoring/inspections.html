@@ -35,7 +35,29 @@
       <option value="fail" {% if filters.result == "fail" %}selected{% endif %}>Fail</option>
     </select>
   </label>
-  <button class="btn" type="submit">Filter</button>
+  <label>
+    Inspector
+    <select class="field" name="inspector">
+      <option value="">Anyone</option>
+      {% for person in inspectors %}
+        <option value="{{ person.pk }}" {% if filters.inspector == person.pk|stringformat:"s" %}selected{% endif %}>
+          {{ person.get_full_name|default:person.username }}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    From
+    <input class="field" type="date" name="from" value="{{ filters.from|date:'Y-m-d' }}">
+  </label>
+  <label>
+    To
+    <input class="field" type="date" name="to" value="{{ filters.to|date:'Y-m-d' }}">
+  </label>
+  <div class="row-actions">
+    <button class="btn" type="submit">Filter</button>
+    <button class="btn btn-quiet" type="submit" formaction="{% url 'inspection_export' %}">Export CSV</button>
+  </div>
 </form>
 <div class="stack">
   {% for inspection in inspections %}

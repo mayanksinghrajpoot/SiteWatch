@@ -18,7 +18,7 @@ Do not batch unrelated fixes into one commit. Product features in the later sect
 
 ## Current shape
 
-One app, `monitoring`, on Django 5. SQLite is the default database. Gunicorn and WhiteNoise are already in the Procfile. Media uploads live on local disk under `media/`.
+One app, `monitoring`, on Django 5. SQLite is the default database. Gunicorn and WhiteNoise are in the Procfile, and `docker compose up --build` is the one-command deploy. Media uploads live on local disk under `media/`, and the app serves `/media/` to signed-in users on that site.
 
 Roles live on `Profile`: inspector, supervisor, admin. A missing profile is created as inspector.
 
@@ -99,12 +99,12 @@ In-app user invite, password reset, and role change belong with site assignment.
 | Gap | What we will do |
 | --- | --- |
 | SQLite only | Done as preparation. `DATABASE_URL` selects Postgres. Unset keeps SQLite. See Neon below. |
-| Production media | Django does not serve `media/` when debug is off. The deploy target needs a persistent disk mounted at `media/` and a web server alias for `/media/`. Object storage can replace that later. Do not commit uploaded photos. |
+| Production media | Done. Signed-in users who can see the site get `/media/` from the app when debug is off. Docker keeps the files in the `sitewatch-media` volume. Object storage can replace that later. Do not commit uploaded photos. |
 | No one-command user admin | Covered by the invite feature. Do not invent a second user system before site assignment. |
 | Plain-text 403 | `require_roles` returns a bare `HttpResponseForbidden`. Render it inside the app shell so a rejected inspector still sees the tabs. |
 | Thin tests | Each broken-behavior slice adds the test that locks the new rule. The existing two tests in `monitoring/tests.py` stay. |
 | No CI | A workflow that runs `python manage.py test` on push. Add it when the first logic slice lands, so CI watches the new tests. |
-| No container | A Dockerfile is optional and waits until the host is chosen. Gunicorn on the Procfile is enough for a platform that builds from `requirements.txt`. |
+| No container | Done. `docker compose up --build` migrates and starts Gunicorn. The Procfile remains for a host that builds from `requirements.txt`. |
 | No error reporting | Add structured logging first. A hosted error tracker waits until the app has a public URL. |
 | Secrets in the environment | `.env` is gitignored. `load_env_file` fills only keys that are not already set, so a host's real environment wins over a leftover file. |
 

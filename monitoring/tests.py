@@ -1,13 +1,14 @@
 import io
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
+from django.utils.formats import date_format
 from PIL import Image
 
 from monitoring.models import (
@@ -21,7 +22,13 @@ from monitoring.models import (
     PushSubscription,
     Site,
 )
-from monitoring.services import record_inspection
+from monitoring.services import assign_corrective_action, close_corrective_action, record_inspection
+
+
+def response_body(response):
+    if getattr(response, "streaming", False):
+        return b"".join(response.streaming_content)
+    return response.content
 
 
 def tiny_png():
@@ -266,6 +273,102 @@ class InspectionFlowTests(TestCase):
         self.assertContains(self.client.get("/inspections/?result=fail"), "No inspections match.")
         self.assertContains(self.client.get("/alerts/?page=2"), "Page 2 of 2")
         self.assertContains(self.client.get("/alerts/?state=all&page=2"), "Page 2 of 2")
+
+    def test_history_filters_by_inspector_and_date_and_exports_csv(self):
+        other = User.objects.create_user("leela", password="demo1234", first_name="Leela")
+        other.profile.sites.add(self.machine.site)
+        payload = [
+            {"item": self.critical, "result": "pass", "note": ""},
+            {"item": self.minor, "result": "pass", "note": ""},
+        ]
+        fresh = record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=payload,
+            notes="Round today",
+            photos=None,
+        )
+        old = record_inspection(
+            equipment=self.machine,
+            inspector=other,
+            template=self.template,
+            item_payload=payload,
+            notes="Round old",
+            photos=None,
+        )
+        today = timezone.localdate()
+        old_day = today - timedelta(days=10)
+        Inspection.objects.filter(pk=old.pk).update(
+            submitted_at=timezone.make_aware(datetime.combine(old_day, time(15, 0)))
+        )
+        old.refresh_from_db()
+        self.client.login(username="inspector", password="demo1234")
+        query = f"inspector={self.inspector.pk}&from={today.isoformat()}&to={today.isoformat()}"
+        page = self.client.get(f"/inspections/?{query}")
+        self.assertContains(page, "Export CSV")
+        self.assertContains(page, 'name="from"')
+        self.assertContains(page, date_format(timezone.localtime(fresh.submitted_at), "M j, H:i"))
+        self.assertNotContains(page, date_format(timezone.localtime(old.submitted_at), "M j, H:i"))
+        self.assertEqual(page.content.decode().count("row-card"), 1)
+        self.assertEqual(self.client.get("/inspections/?from=nope").status_code, 200)
+
+        exported = self.client.get(f"/inspections/export.csv?{query}")
+        self.assertEqual(exported["Content-Type"], "text/csv")
+        self.assertIn("inspections.csv", exported["Content-Disposition"])
+        text = exported.content.decode()
+        self.assertIn("Round today", text)
+        self.assertIn("B-12", text)
+        self.assertNotIn("Round old", text)
+        self.assertNotIn("Leela", text)
+
+        outsider = User.objects.create_user("outsider", password="demo1234")
+        self.client.login(username="outsider", password="demo1234")
+        hidden = self.client.get("/inspections/export.csv")
+        self.assertNotIn("B-12", hidden.content.decode())
+        self.assertNotIn("Round today", hidden.content.decode())
+
+    @override_settings(DEBUG=False)
+    def test_uploaded_photos_load_when_debug_is_off(self):
+        inspection = record_inspection(
+            equipment=self.machine,
+            inspector=self.inspector,
+            template=self.template,
+            item_payload=[
+                {"item": self.critical, "result": "fail", "note": ""},
+                {"item": self.minor, "result": "pass", "note": ""},
+            ],
+            notes="",
+            photos=[tiny_png()],
+        )
+        photo = inspection.photos.get()
+        url = photo.image.url
+        self.assertTrue(url.startswith("/media/"))
+        self.client.login(username="inspector", password="demo1234")
+        detail = self.client.get(f"/inspections/{inspection.pk}/")
+        self.assertContains(detail, f'src="{url}"')
+        served = self.client.get(url)
+        self.assertEqual(served.status_code, 200)
+        self.assertEqual(served["Content-Type"], "image/png")
+        self.assertTrue(response_body(served).startswith(b"\x89PNG"))
+        self.assertEqual(served["Cache-Control"], "private, max-age=3600")
+
+        alert = Alert.objects.get(inspection=inspection)
+        assign_corrective_action(alert=alert, assignee=self.inspector, due_on=timezone.localdate())
+        action = close_corrective_action(
+            alert=alert, user=self.inspector, fix_note="Flange tightened", photo=tiny_png()
+        )
+        close_out = self.client.get(action.photo.url)
+        self.assertEqual(close_out.status_code, 200)
+        self.assertTrue(response_body(close_out).startswith(b"\x89PNG"))
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
+        outsider = User.objects.create_user("outsider", password="demo1234")
+        self.client.login(username="outsider", password="demo1234")
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(action.photo.url).status_code, 404)
+        self.assertEqual(self.client.get("/media/inspections/../../settings.py").status_code, 404)
 
     def test_alerts_page_reads_the_live_feed(self):
         record_inspection(

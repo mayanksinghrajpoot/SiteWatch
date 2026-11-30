@@ -42,20 +42,41 @@ Demo data on Neon: North Plant (boiler B-12, conveyor C-4, air handler AHU-2) an
 
 Do not run `seed_demo` on a live database. Create real users instead.
 
-1. Set the variables in `.env.example`. Turn debug off (`DJANGO_DEBUG=0`), set a long `DJANGO_SECRET_KEY`, and list the real host. Set `DJANGO_SECURE_SSL=1` when the site is served over HTTPS. That flag also turns on secure cookies, the SSL redirect, and HSTS.
-2. Install dependencies, then apply migrations and collect static files:
+Copy `.env.example` to `.env`. Turn debug off (`DJANGO_DEBUG=0`), set a long `DJANGO_SECRET_KEY`, and list the real host in `DJANGO_ALLOWED_HOSTS`. Leave `DJANGO_SECURE_SSL=0` until a proxy terminates HTTPS. Set it to `1` then, which also turns on secure cookies, the SSL redirect, and HSTS. Put the Neon URL in `DATABASE_URL`, or leave it empty to use SQLite.
+
+Uploaded photos stay in `media/`. The app serves them at `/media/` for a signed-in user who can see that site, including when debug is off. No separate file server is required. Keep that folder on a volume so a restart does not drop the files.
+
+### Docker
+
+```bash
+docker compose up --build
+```
+
+Open http://127.0.0.1:8000/
+
+Compose stores photos in the `sitewatch-media` volume and, when `DATABASE_URL` is empty, the SQLite file in `sitewatch-data`. Postgres starts two Gunicorn workers. SQLite starts one, so the file does not lock. Set `WEB_CONCURRENCY` to override that. Create the first admin with:
+
+```bash
+docker compose exec web python manage.py createsuperuser
+```
+
+In Django admin, set that user's profile role to Admin. After that, invite inspectors and supervisors from Manage. Set `EMAIL_HOST` so those invites and critical-alert emails leave the console.
+
+### Without Docker
 
 ```bash
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py collectstatic --noinput
-```
-
-3. Start the app with the Procfile command:
-
-```bash
 gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000}
 ```
 
-4. Create the first admin with `python manage.py createsuperuser`. In Django admin, set that user's profile role to Admin. After that, invite inspectors and supervisors from Manage. Set `EMAIL_HOST` so those invites and critical-alert emails leave the console.
-5. Keep the `media/` folder on persistent disk. Django does not serve uploaded photos when debug is off, so point nginx, or the platform file mount, at `media/` for the `/media/` URL.
+The Procfile runs that same command. Point `SQLITE_DIR` at a persistent folder when you are not using `DATABASE_URL`.
+
+### Render
+
+Use one web service in Ohio, next to the Neon database. Pick Docker, leave the start command empty, and choose Starter or larger so a disk is allowed. Mount a 1 GB disk at `/app/media`. Keep the instance count at 1.
+
+Set `DJANGO_DEBUG=0`, a new `DJANGO_SECRET_KEY`, `DJANGO_SECURE_SSL=1`, `WEB_CONCURRENCY=1`, and the pooled `DATABASE_URL`. Render fills in its own hostname. Add a custom domain to `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` only after you attach one. Health check path: `/accounts/login/`.
+
+The container runs migrations on boot. Do not run `seed_demo`. Open the Shell and run `python manage.py createsuperuser`, then set that user's role to Admin. If migrate cannot take a lock, redeploy once with Neon's direct URL, then switch `DATABASE_URL` back to the pooled URL.

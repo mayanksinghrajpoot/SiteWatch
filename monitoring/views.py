@@ -1,5 +1,7 @@
+import csv
 import io
 import json
+from datetime import datetime, time, timedelta
 from math import ceil
 from pathlib import Path
 
@@ -12,11 +14,13 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Page, Paginator
 from django.db.models import Count, Q, Window
 from django.forms import ImageField
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.utils.formats import date_format
 from django.views.decorators.http import require_POST
+from django.views.static import serve
 
 from .accounts import invite_user, send_password_link
 from .forms import (
@@ -35,6 +39,7 @@ from .models import (
     CorrectiveAction,
     Equipment,
     Inspection,
+    InspectionPhoto,
     InspectionResult,
     Profile,
     PushSubscription,
@@ -521,32 +526,78 @@ def inspection_detail(request, pk):
     )
 
 
+def _digits(value):
+    value = value or ""
+    return value if value.isdigit() else ""
+
+
+def _start_of_day(day):
+    moment = datetime.combine(day, time.min)
+    if settings.USE_TZ and timezone.is_naive(moment):
+        return timezone.make_aware(moment, timezone.get_current_timezone())
+    return moment
+
+
+def _inspection_filters(request):
+    result = request.GET.get("result") or ""
+    if result not in {Inspection.RESULT_PASS, Inspection.RESULT_FAIL}:
+        result = ""
+    return {
+        "site": _digits(request.GET.get("site")),
+        "equipment": _digits(request.GET.get("equipment")),
+        "result": result,
+        "inspector": _digits(request.GET.get("inspector")),
+        "from": parse_date(request.GET.get("from") or ""),
+        "to": parse_date(request.GET.get("to") or ""),
+    }
+
+
+def _filtered_inspections(user, filters):
+    inspections = Inspection.objects.filter(equipment__site_id__in=assigned_site_ids(user)).select_related(
+        "equipment", "equipment__site", "inspector"
+    )
+    if filters["site"]:
+        inspections = inspections.filter(equipment__site_id=int(filters["site"]))
+    if filters["equipment"]:
+        inspections = inspections.filter(equipment_id=int(filters["equipment"]))
+    if filters["result"]:
+        inspections = inspections.filter(overall_result=filters["result"])
+    if filters["inspector"]:
+        inspections = inspections.filter(inspector_id=int(filters["inspector"]))
+    if filters["from"]:
+        inspections = inspections.filter(submitted_at__gte=_start_of_day(filters["from"]))
+    if filters["to"]:
+        inspections = inspections.filter(submitted_at__lt=_start_of_day(filters["to"]) + timedelta(days=1))
+    return inspections
+
+
+def _inspector_choices(user):
+    site_ids = assigned_site_ids(user)
+    return list(
+        User.objects.filter(
+            Q(inspections__equipment__site_id__in=site_ids) | Q(profile__sites__in=site_ids)
+        )
+        .distinct()
+        .order_by("first_name", "last_name", "username")
+    )
+
+
 @login_required
 def inspection_list(request):
     get_role(request.user)
-    site_id = request.GET.get("site") or ""
-    equipment_id = request.GET.get("equipment") or ""
-    result = request.GET.get("result") or ""
+    filters = _inspection_filters(request)
 
     def build():
-        inspections = Inspection.objects.filter(equipment__site_id__in=assigned_site_ids(request.user)).select_related(
-            "equipment", "equipment__site", "inspector"
-        )
-        if site_id.isdigit():
-            inspections = inspections.filter(equipment__site_id=int(site_id))
-        if equipment_id.isdigit():
-            inspections = inspections.filter(equipment_id=int(equipment_id))
-        if result in {Inspection.RESULT_PASS, Inspection.RESULT_FAIL}:
-            inspections = inspections.filter(overall_result=result)
-        return inspections
+        return _filtered_inspections(request.user, filters)
 
-    inspections, sites, equipment_list, open_alerts = run_together(
+    inspections, sites, equipment_list, inspectors, open_alerts = run_together(
         [
             lambda: paired_page(request, build),
             lambda: list(Site.objects.filter(pk__in=assigned_site_ids(request.user))),
             lambda: list(
                 Equipment.objects.filter(site_id__in=assigned_site_ids(request.user)).select_related("site")
             ),
+            lambda: _inspector_choices(request.user),
             lambda: open_alert_count(request.user),
         ]
     )
@@ -558,9 +609,62 @@ def inspection_list(request):
             "inspections": inspections,
             "sites": sites,
             "equipment_list": equipment_list,
-            "filters": {"site": site_id, "equipment": equipment_id, "result": result},
+            "inspectors": inspectors,
+            "filters": filters,
         },
     )
+
+
+@login_required
+def inspection_export(request):
+    filters = _inspection_filters(request)
+    rows = _filtered_inspections(request.user, filters)
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="inspections.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["submitted_at", "site", "machine_code", "machine", "inspector", "result", "notes"])
+    for inspection in rows.iterator(chunk_size=500):
+        submitted = timezone.localtime(inspection.submitted_at)
+        inspector = inspection.inspector.get_full_name() or inspection.inspector.username
+        writer.writerow(
+            [
+                submitted.strftime("%Y-%m-%d %H:%M"),
+                inspection.equipment.site.name,
+                inspection.equipment.code,
+                inspection.equipment.name,
+                inspector,
+                inspection.overall_result,
+                inspection.notes,
+            ]
+        )
+    return response
+
+
+@login_required
+def protected_media(request, path):
+    """Serve an uploaded photo when debug is off.
+
+    The file has to belong to an inspection or a close-out on a site this
+    person can see. Anything else, including a guessed path, is a 404.
+    """
+    normalized = path.lstrip("/")
+    site_ids = assigned_site_ids(request.user)
+    allowed = (
+        InspectionPhoto.objects.filter(
+            image=normalized,
+            inspection__equipment__site_id__in=site_ids,
+        ).exists()
+        or CorrectiveAction.objects.filter(
+            photo=normalized,
+            alert__equipment__site_id__in=site_ids,
+        ).exists()
+    )
+    if not allowed:
+        raise Http404("Photo not found.")
+    response = serve(request, normalized, document_root=settings.MEDIA_ROOT)
+    response["Cache-Control"] = "private, max-age=3600"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def _scoped_alert(request, pk):

@@ -29,6 +29,13 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if render_host:
+    if render_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(render_host)
+    render_origin = f"https://{render_host}"
+    if render_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(render_origin)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -83,7 +90,11 @@ RUNNING_TESTS = "test" in sys.argv
 if DATABASE_URL and not RUNNING_TESTS:
     DATABASES = {"default": postgres_config(DATABASE_URL)}
 else:
-    DATABASES = {"default": sqlite_config(BASE_DIR / "db.sqlite3")}
+    sqlite_dir = os.environ.get("SQLITE_DIR", "").strip()
+    sqlite_path = Path(sqlite_dir) / "db.sqlite3" if sqlite_dir else BASE_DIR / "db.sqlite3"
+    if sqlite_dir:
+        sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+    DATABASES = {"default": sqlite_config(sqlite_path)}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -97,10 +108,10 @@ TIME_ZONE = "Asia/Kolkata"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATIC_ROOT.mkdir(exist_ok=True)
-MEDIA_URL = "media/"
+MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 if not DEBUG:

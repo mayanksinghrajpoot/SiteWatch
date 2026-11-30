@@ -1,0 +1,12 @@
+.venv
+.git
+.github
+__pycache__
+**/__pycache__
+*.py[cod]
+db.sqlite3
+media
+staticfiles
+.env
+.DS_Store
+agent-transcripts
