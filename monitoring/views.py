@@ -16,6 +16,7 @@ from django.db.models import Count, Q, Window
 from django.forms import ImageField
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.formats import date_format
@@ -842,6 +843,32 @@ def acknowledge_alert(request, pk):
 
 
 
+MANAGE_TABS = ("sites", "machines", "checklists", "people")
+MANAGE_ACTION_TABS = {
+    "site": "sites",
+    "update_site": "sites",
+    "archive_site": "sites",
+    "equipment": "machines",
+    "update_equipment": "machines",
+    "archive_equipment": "machines",
+    "template": "checklists",
+    "item": "checklists",
+    "update_item": "checklists",
+    "archive_item": "checklists",
+    "move_item": "checklists",
+    "invite": "people",
+    "role": "people",
+    "reset_password": "people",
+    "access": "people",
+}
+
+
+def _manage_redirect(tab):
+    if tab in MANAGE_TABS:
+        return redirect(f"{reverse('manage')}?tab={tab}")
+    return redirect("manage")
+
+
 @require_roles(Profile.ROLE_ADMIN)
 def manage(request):
     default_template()
@@ -853,47 +880,53 @@ def manage(request):
     invite_form = InviteForm()
     site_error = equipment_error = item_error = None
     action = request.POST.get("action")
+    requested_tab = (request.POST.get("tab") or request.GET.get("tab") or "").strip()
+    active_tab = (
+        requested_tab
+        if requested_tab in MANAGE_TABS
+        else MANAGE_ACTION_TABS.get(action, "sites")
+    )
 
     if request.method == "POST":
         if action == "site":
             site_form = SiteForm(request.POST, prefix="site")
             saved, site_form = _keep_form(request, site_form, lambda site: f"Added site {site.name}.")
             if saved:
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "update_site":
             site = get_object_or_404(Site, pk=request.POST.get("site_id"))
             bound = SiteForm(request.POST, instance=site, prefix=f"site-{site.pk}")
             saved, site_error = _keep_form(request, bound, lambda site: f"Updated {site.name}.")
             if saved:
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "archive_site":
             site = get_object_or_404(Site, pk=request.POST.get("site_id"))
             archived = toggle_archive(site)
             messages.success(request, f"{site.name} {'archived' if archived else 'restored'}.")
-            return redirect("manage")
+            return _manage_redirect(requested_tab)
         elif action == "equipment":
             equipment_form = EquipmentForm(request.POST, prefix="equipment")
             saved, equipment_form = _keep_form(request, equipment_form, lambda machine: f"Added {machine.code}.")
             if saved:
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "update_equipment":
             machine = get_object_or_404(Equipment, pk=request.POST.get("equipment_id"))
             bound = EquipmentForm(request.POST, instance=machine, prefix=f"equipment-{machine.pk}")
             saved, equipment_error = _keep_form(request, bound, lambda machine: f"Updated {machine.code}.")
             if saved:
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "archive_equipment":
             machine = get_object_or_404(Equipment, pk=request.POST.get("equipment_id"))
             archived = toggle_archive(machine)
             messages.success(request, f"{machine.code} {'archived' if archived else 'restored'}.")
-            return redirect("manage")
+            return _manage_redirect(requested_tab)
         elif action == "template":
             template_form = ChecklistTemplateForm(request.POST, prefix="template")
             saved, template_form = _keep_form(
                 request, template_form, lambda created: f"Added checklist {created.name}."
             )
             if saved:
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "item":
             item_form = ChecklistItemForm(request.POST, prefix="item")
             if item_form.is_valid():
@@ -902,7 +935,7 @@ def manage(request):
                 item.order = (last.order + 1) if last else 1
                 item.save()
                 messages.success(request, "Checklist item added.")
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "update_item":
             item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
             original_template_id = item.template_id
@@ -914,24 +947,24 @@ def manage(request):
                     updated.order = (last.order + 1) if last else 1
                 updated.save()
                 messages.success(request, "Checklist item updated.")
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
             item_error = bound
         elif action == "archive_item":
             item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
             archived = toggle_archive(item)
             messages.success(request, f"Checklist line {'archived' if archived else 'restored'}.")
-            return redirect("manage")
+            return _manage_redirect(requested_tab)
         elif action == "move_item":
             item = get_object_or_404(ChecklistItem, pk=request.POST.get("item_id"))
             move_checklist_item(item, request.POST.get("direction"))
-            return redirect("manage")
+            return _manage_redirect(requested_tab)
         elif action == "access":
             access_form = SiteAccessForm(request.POST)
             if access_form.is_valid():
                 person = access_form.cleaned_data["user"]
                 person.profile.sites.set(access_form.cleaned_data["sites"])
                 messages.success(request, f"Updated site access for {person.username}.")
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "invite":
             invite_form = InviteForm(request.POST)
             if invite_form.is_valid():
@@ -946,7 +979,7 @@ def manage(request):
                     messages.success(request, f"Invited {person.username}. A password link is on its way.")
                 else:
                     messages.error(request, f"Created {person.username}, but the password email did not send.")
-                return redirect("manage")
+                return _manage_redirect(requested_tab)
         elif action == "role":
             person = get_object_or_404(User.objects.select_related("profile"), pk=request.POST.get("user_id"))
             role = request.POST.get("role")
@@ -958,14 +991,14 @@ def manage(request):
                 person.profile.role = role
                 person.profile.save(update_fields=["role"])
                 messages.success(request, f"{person.username} is now {person.profile.get_role_display().lower()}.")
-            return redirect("manage")
+            return _manage_redirect(requested_tab)
         elif action == "reset_password":
             person = get_object_or_404(User, pk=request.POST.get("user_id"))
             if send_password_link(request, person):
                 messages.success(request, f"Password link sent to {person.email}.")
             else:
                 messages.error(request, f"{person.username} needs an email address before a link can be sent.")
-            return redirect("manage")
+            return _manage_redirect(requested_tab)
 
     def load_manage():
         return run_together(
@@ -1020,6 +1053,11 @@ def manage(request):
             "invite_form": invite_form,
             "roles": Profile.ROLE_CHOICES,
             "staff": staff,
+            "active_tab": active_tab,
+            "sites_count": len(sites),
+            "machines_count": len(machines),
+            "templates_count": len(templates),
+            "staff_count": len(staff),
         },
     )
 

@@ -8,174 +8,258 @@
   <p>Sites, machines, checklists, and who can see them.</p>
 </header>
 
-<div class="manage-grid">
-<section class="panel">
-  <header class="panel-head"><h2>New site</h2></header>
-  <form method="post" class="stack">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="site">
-    {{ site_form.as_p }}
-    <button class="btn" type="submit">Add site</button>
-  </form>
-  {% for form in site_edit_forms %}
-    <article class="row-card {% if form.instance.archived_at %}is-muted{% endif %}">
-      <form method="post" class="stack">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="update_site">
-        <input type="hidden" name="site_id" value="{{ form.instance.pk }}">
-        {{ form.as_p }}
-        <button class="btn btn-small" type="submit">Save site</button>
-      </form>
-      <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="archive_site">
-        <input type="hidden" name="site_id" value="{{ form.instance.pk }}">
-        <button class="btn btn-quiet btn-small" type="submit">
-          {% if form.instance.archived_at %}Restore site{% else %}Archive site{% endif %}
-        </button>
-      </form>
-    </article>
-  {% endfor %}
-</section>
+<nav class="manage-nav" aria-label="Manage sections">
+  <a class="manage-tab {% if active_tab == 'sites' %}is-active{% endif %}" href="{% url 'manage' %}?tab=sites" {% if active_tab == 'sites' %}aria-current="page"{% endif %}>
+    Sites <span class="manage-count">{{ sites_count }}</span>
+  </a>
+  <a class="manage-tab {% if active_tab == 'machines' %}is-active{% endif %}" href="{% url 'manage' %}?tab=machines" {% if active_tab == 'machines' %}aria-current="page"{% endif %}>
+    Machines <span class="manage-count">{{ machines_count }}</span>
+  </a>
+  <a class="manage-tab {% if active_tab == 'checklists' %}is-active{% endif %}" href="{% url 'manage' %}?tab=checklists" {% if active_tab == 'checklists' %}aria-current="page"{% endif %}>
+    Checklists <span class="manage-count">{{ templates_count }}</span>
+  </a>
+  <a class="manage-tab {% if active_tab == 'people' %}is-active{% endif %}" href="{% url 'manage' %}?tab=people" {% if active_tab == 'people' %}aria-current="page"{% endif %}>
+    People <span class="manage-count">{{ staff_count }}</span>
+  </a>
+</nav>
 
-<section class="panel">
-  <header class="panel-head"><h2>New machine</h2></header>
-  <form method="post" class="stack">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="equipment">
-    {{ equipment_form.as_p }}
-    <button class="btn" type="submit">Add machine</button>
-  </form>
-  {% for form in equipment_edit_forms %}
-    <article class="row-card {% if form.instance.archived_at %}is-muted{% endif %}">
-      <form method="post" class="stack">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="update_equipment">
-        <input type="hidden" name="equipment_id" value="{{ form.instance.pk }}">
-        {{ form.as_p }}
-        <button class="btn btn-small" type="submit">Save machine</button>
-      </form>
-      <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="archive_equipment">
-        <input type="hidden" name="equipment_id" value="{{ form.instance.pk }}">
-        <button class="btn btn-quiet btn-small" type="submit">
-          {% if form.instance.archived_at %}Restore machine{% else %}Archive machine{% endif %}
-        </button>
-      </form>
-    </article>
-  {% endfor %}
-</section>
+{% if active_tab == "sites" %}
+  <section class="panel">
+    <header class="panel-head"><h2>New site</h2></header>
+    <form method="post" class="stack manage-form-grid">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="site">
+      <input type="hidden" name="tab" value="sites">
+      {{ site_form.as_p }}
+      <button class="btn" type="submit">Add site</button>
+    </form>
+  </section>
 
-<section class="panel panel-wide">
-  <header class="panel-head"><h2>People</h2></header>
-  <p class="meta">Invite someone, set their role, and email a link so they choose their own password.</p>
-  <form method="post" class="stack">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="invite">
-    {{ invite_form.as_p }}
-    <button class="btn" type="submit">Send invite</button>
-  </form>
-  {% for person in staff %}
-    <article class="row-card">
-      <strong>{{ person.get_full_name|default:person.username }}</strong>
-      <span class="meta">{{ person.username }} · {{ person.email|default:"No email" }}</span>
-      <span class="meta">
-        {% for site in person.profile.sites.all %}{{ site.name }}{% if not forloop.last %}, {% endif %}{% empty %}No sites{% endfor %}
-      </span>
-      <form method="post" class="row-actions">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="role">
-        <input type="hidden" name="user_id" value="{{ person.pk }}">
-        <select class="field" name="role">
-          {% for value, label in roles %}
-            <option value="{{ value }}" {% if person.profile.role == value %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-        <button class="btn btn-small" type="submit">Save role</button>
-      </form>
-      <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="reset_password">
-        <input type="hidden" name="user_id" value="{{ person.pk }}">
-        <button class="btn btn-quiet btn-small" type="submit">Email password link</button>
-      </form>
-    </article>
-  {% endfor %}
-</section>
-
-<section class="panel">
-  <header class="panel-head"><h2>Site access</h2></header>
-  <p class="meta">Inspectors and supervisors only see the sites you assign. Admins see every site.</p>
-  <form method="post" class="stack">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="access">
-    {{ access_form.as_p }}
-    <button class="btn" type="submit">Save access</button>
-  </form>
-</section>
-
-<section class="panel">
-  <header class="panel-head"><h2>New checklist</h2></header>
-  <form method="post" class="stack">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="template">
-    {{ template_form.as_p }}
-    <button class="btn" type="submit">Add checklist</button>
-  </form>
-</section>
-
-<section class="panel panel-wide">
-  <header class="panel-head"><h2>Checklist item</h2></header>
-  <form method="post" class="stack">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="item">
-    {{ item_form.as_p }}
-    <button class="btn" type="submit">Add item</button>
-  </form>
-  {% regroup item_edit_forms by instance.template as checklist_groups %}
-  {% for group in checklist_groups %}
-    <h3 class="checklist-name">{{ group.grouper }}</h3>
-    {% for form in group.list %}
-      <article class="row-card {% if form.instance.archived_at %}is-muted{% endif %}">
-        <form method="post" class="stack">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="update_item">
-          <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
-          {{ form.as_p }}
-          <div class="row-actions">
-            <button class="btn btn-small" type="submit">Save line</button>
-          </div>
-        </form>
-        <div class="row-actions">
-          {% if not form.instance.archived_at %}
-            <form method="post">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="move_item">
-              <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
-              <input type="hidden" name="direction" value="up">
-              <button class="btn btn-quiet btn-small" type="submit">Up</button>
-            </form>
-            <form method="post">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="move_item">
-              <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
-              <input type="hidden" name="direction" value="down">
-              <button class="btn btn-quiet btn-small" type="submit">Down</button>
-            </form>
-          {% endif %}
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Sites</h2>
+      <span class="meta">{{ sites_count }} total</span>
+    </header>
+    <div class="manage-cards">
+      {% for form in site_edit_forms %}
+        <article class="row-card manage-card {% if form.instance.archived_at %}is-muted{% endif %}">
+          <form method="post" class="stack">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="update_site">
+            <input type="hidden" name="tab" value="sites">
+            <input type="hidden" name="site_id" value="{{ form.instance.pk }}">
+            {{ form.as_p }}
+            <button class="btn btn-small" type="submit">Save site</button>
+          </form>
           <form method="post">
             {% csrf_token %}
-            <input type="hidden" name="action" value="archive_item">
-            <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+            <input type="hidden" name="action" value="archive_site">
+            <input type="hidden" name="tab" value="sites">
+            <input type="hidden" name="site_id" value="{{ form.instance.pk }}">
             <button class="btn btn-quiet btn-small" type="submit">
-              {% if form.instance.archived_at %}Restore line{% else %}Archive line{% endif %}
+              {% if form.instance.archived_at %}Restore site{% else %}Archive site{% endif %}
             </button>
           </form>
-        </div>
-      </article>
+        </article>
+      {% empty %}
+        <p class="empty">No sites yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+{% elif active_tab == "machines" %}
+  <section class="panel">
+    <header class="panel-head"><h2>New machine</h2></header>
+    <form method="post" class="stack manage-form-grid">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="equipment">
+      <input type="hidden" name="tab" value="machines">
+      {{ equipment_form.as_p }}
+      <button class="btn" type="submit">Add machine</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Machines</h2>
+      <span class="meta">{{ machines_count }} total</span>
+    </header>
+    <div class="manage-cards">
+      {% for form in equipment_edit_forms %}
+        <article class="row-card manage-card {% if form.instance.archived_at %}is-muted{% endif %}">
+          <form method="post" class="stack">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="update_equipment">
+            <input type="hidden" name="tab" value="machines">
+            <input type="hidden" name="equipment_id" value="{{ form.instance.pk }}">
+            {{ form.as_p }}
+            <button class="btn btn-small" type="submit">Save machine</button>
+          </form>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="archive_equipment">
+            <input type="hidden" name="tab" value="machines">
+            <input type="hidden" name="equipment_id" value="{{ form.instance.pk }}">
+            <button class="btn btn-quiet btn-small" type="submit">
+              {% if form.instance.archived_at %}Restore machine{% else %}Archive machine{% endif %}
+            </button>
+          </form>
+        </article>
+      {% empty %}
+        <p class="empty">No machines yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+{% elif active_tab == "checklists" %}
+  <div class="manage-grid">
+    <section class="panel">
+      <header class="panel-head"><h2>New checklist</h2></header>
+      <form method="post" class="stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="template">
+        <input type="hidden" name="tab" value="checklists">
+        {{ template_form.as_p }}
+        <button class="btn" type="submit">Add checklist</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><h2>New checklist item</h2></header>
+      <form method="post" class="stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="item">
+        <input type="hidden" name="tab" value="checklists">
+        {{ item_form.as_p }}
+        <button class="btn" type="submit">Add item</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Checklist items</h2>
+      <span class="meta">{{ templates_count }} checklist{{ templates_count|pluralize }}</span>
+    </header>
+    {% regroup item_edit_forms by instance.template as checklist_groups %}
+    {% for group in checklist_groups %}
+      <h3 class="checklist-name">{{ group.grouper }}</h3>
+      <div class="manage-cards">
+        {% for form in group.list %}
+          <article class="row-card manage-card {% if form.instance.archived_at %}is-muted{% endif %}">
+            <form method="post" class="stack">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="update_item">
+              <input type="hidden" name="tab" value="checklists">
+              <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+              {{ form.as_p }}
+              <div class="row-actions">
+                <button class="btn btn-small" type="submit">Save line</button>
+              </div>
+            </form>
+            <div class="row-actions">
+              {% if not form.instance.archived_at %}
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="move_item">
+                  <input type="hidden" name="tab" value="checklists">
+                  <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+                  <input type="hidden" name="direction" value="up">
+                  <button class="btn btn-quiet btn-small" type="submit">Up</button>
+                </form>
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="move_item">
+                  <input type="hidden" name="tab" value="checklists">
+                  <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+                  <input type="hidden" name="direction" value="down">
+                  <button class="btn btn-quiet btn-small" type="submit">Down</button>
+                </form>
+              {% endif %}
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="archive_item">
+                <input type="hidden" name="tab" value="checklists">
+                <input type="hidden" name="item_id" value="{{ form.instance.pk }}">
+                <button class="btn btn-quiet btn-small" type="submit">
+                  {% if form.instance.archived_at %}Restore line{% else %}Archive line{% endif %}
+                </button>
+              </form>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% empty %}
+      <p class="empty">No checklist items yet.</p>
     {% endfor %}
-  {% endfor %}
-</section>
-</div>
+  </section>
+
+{% elif active_tab == "people" %}
+  <div class="manage-grid">
+    <section class="panel">
+      <header class="panel-head"><h2>Invite person</h2></header>
+      <p class="meta">Invite someone, set their role, and email a link so they choose their own password.</p>
+      <form method="post" class="stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="invite">
+        <input type="hidden" name="tab" value="people">
+        {{ invite_form.as_p }}
+        <button class="btn" type="submit">Send invite</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><h2>Site access</h2></header>
+      <p class="meta">Inspectors and supervisors only see the sites you assign. Admins see every site.</p>
+      <form method="post" class="stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="access">
+        <input type="hidden" name="tab" value="people">
+        {{ access_form.as_p }}
+        <button class="btn" type="submit">Save access</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="panel">
+    <header class="panel-head">
+      <h2>People</h2>
+      <span class="meta">{{ staff_count }} total</span>
+    </header>
+    <div class="manage-cards">
+      {% for person in staff %}
+        <article class="row-card manage-card">
+          <div class="manage-card-head">
+            <strong>{{ person.get_full_name|default:person.username }}</strong>
+            <span class="meta">{{ person.username }} · {{ person.email|default:"No email" }}</span>
+            <span class="meta">
+              {% for site in person.profile.sites.all %}{{ site.name }}{% if not forloop.last %}, {% endif %}{% empty %}No sites{% endfor %}
+            </span>
+          </div>
+          <form method="post" class="row-actions">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="role">
+            <input type="hidden" name="tab" value="people">
+            <input type="hidden" name="user_id" value="{{ person.pk }}">
+            <select class="field" name="role">
+              {% for value, label in roles %}
+                <option value="{{ value }}" {% if person.profile.role == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-small" type="submit">Save role</button>
+          </form>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="reset_password">
+            <input type="hidden" name="tab" value="people">
+            <input type="hidden" name="user_id" value="{{ person.pk }}">
+            <button class="btn btn-quiet btn-small" type="submit">Email password link</button>
+          </form>
+        </article>
+      {% empty %}
+        <p class="empty">No team members yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
 {% endblock %}
